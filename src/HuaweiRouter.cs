@@ -167,7 +167,23 @@ namespace RouterWatch
 
         readonly object gate = new object();
         readonly string host, user, password;
-        string cookie;
+        /// Every cookie the router has set, sent back like a browser does. Newer firmware keeps the session in
+        /// "CookieHttp" (hidden from scripts) next to the older "Cookie", and refuses every page if one is missing.
+        readonly Dictionary<string, string> jar = new Dictionary<string, string>();
+        string cookie;             // the jar as one header line; null means signed out
+
+        void Keep(string set)
+        {
+            foreach (string one in Regex.Split(set, @",\s*(?=[^;,=\s]+=)"))
+            {
+                var m = Regex.Match(one, @"^\s*([^=;\s]+)=([^;]*)"); if (!m.Success) continue;
+                string v = m.Groups[2].Value.Trim();
+                if (v.Length == 0 || Regex.IsMatch(one, @";\s*max-age=0\b", RegexOptions.IgnoreCase)) jar.Remove(m.Groups[1].Value); else jar[m.Groups[1].Value] = v;
+            }
+            cookie = string.Join("; ", jar.Select(x => x.Key + "=" + x.Value));
+        }
+        void FreshCookies() { jar.Clear(); Keep("Cookie=body:Language:english:id=-1"); }     // what the sign-in page itself sets
+
         bool signedIn;
         bool passwordRejected;
         DateTime sessionProof = DateTime.MinValue;
@@ -232,14 +248,12 @@ namespace RouterWatch
                 string set = resp.Headers["Set-Cookie"];
                 if (!string.IsNullOrEmpty(set))
                 {
-                    var all = Regex.Matches(set, @"Cookie=([^;,\s]+)").Cast<Match>().Select(x => x.Groups[1].Value).ToList();
-                    string best = all.LastOrDefault(x => x.Contains("sid=")) ?? all.LastOrDefault();
-                    if (best != null && (best.Contains("sid=") || cookie == null || !cookie.Contains("sid="))) cookie = "Cookie=" + best;
+                    Keep(set);
                 }
                 using (var r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 {
                     string text = r.ReadToEnd().Trim('\uFEFF', ' ', '\r', '\n', '\t');
-                    Trace(method + " " + path.Split('?')[0] + ": " + status + ", " + text.Length + " letters, " + Kind(text) + (string.IsNullOrEmpty(set) ? "" : ", cookie set" + (set.Contains("sid=") ? " (session)" : "")));
+                    Trace(method + " " + path.Split('?')[0] + ": " + status + ", " + text.Length + " letters, " + Kind(text) + (string.IsNullOrEmpty(set) ? "" : ", cookies kept: " + string.Join(" ", jar.Keys) + (set.Contains("sid=") ? " (session)" : "")));
                     return text;
                 }
             }
@@ -270,7 +284,7 @@ namespace RouterWatch
             // Huawei routers lock sign-in after a few wrong tries, so a rejected password is never sent twice.
             if (passwordRejected) throw new RouterException(RouterError.WrongPassword, "The router did not accept that username or password.");
             int st;
-            cookie = null;
+            FreshCookies();
             string token = Send("POST", PToken, null, true, out st);
             if (st == 404) throw new RouterException(RouterError.NotSupported, "This router uses a sign-in page the app does not know.");
             if (st != 200 || token.Length == 0 || token.Contains("<"))
@@ -467,7 +481,7 @@ namespace RouterWatch
             return Guard(() =>
             {
                 NeedSession();
-                return cookie.Substring("Cookie=".Length);
+                return jar.Values.FirstOrDefault(x => x.Contains("sid=")) ?? jar.Values.LastOrDefault() ?? "";
             });
         }
 
@@ -528,7 +542,7 @@ namespace RouterWatch
                 }
                 catch (WebException) { }
                 catch (IOException) { }
-                signedIn = false; cookie = null;
+                signedIn = false; jar.Clear(); cookie = null;
             }
         }
 
