@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Router Watch</title>
+<meta name="description" content="Your home router and the devices on it"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Router Watch"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#D5E4FB" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#16233B" media="(prefers-color-scheme:dark)">
+<!--links--><link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.json"><!--/links-->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:#F1F3F5;--wash:#D5E4FB;--card:#fff;--text:#191919;--sub:#62676F;--line:#E9EBEE;--blue:#0A59F7;--tint:#E7EFFE;--press:#EDF3FE;--teal:#1FB5AD;--sky:#5FA8FF;--warn:#D96A00;--bad:#E02E2E;--body1:#fff;--body2:#DDE2E9;--edge:#C3CAD4;--glow:rgba(60,84,120,.20);--fill:#0A59F7;--off:#C9CED6}
+@media(prefers-color-scheme:dark){:root{--bg:#0E0F11;--wash:#16233B;--card:#1D1F23;--text:#EDEEF0;--sub:#9BA1AA;--line:#2C2F35;--blue:#4E8BFF;--tint:#1F2D4A;--press:#282B30;--teal:#35C4BB;--sky:#5C9DF0;--warn:#F59B47;--bad:#FF6B63;--body1:#F2F4F7;--body2:#BAC2CD;--edge:#98A2B0;--glow:rgba(0,0,0,.5);--fill:#2F6FEF;--off:#4A4F58}}
+*{box-sizing:border-box;margin:0}
+body{background:linear-gradient(var(--wash),var(--bg) 340px) no-repeat var(--bg);color:var(--text);font:400 15px/1.4 "HarmonyOS Sans","Segoe UI Variable Text","Segoe UI",-apple-system,Roboto,sans-serif;min-height:100dvh;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit;border:0;background:none;text-align:left}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.app{display:grid;grid-template-columns:minmax(360px,420px) minmax(0,1fr);gap:24px;max-width:1120px;height:100dvh;margin:0 auto;padding:20px 28px 0}
+.net{overflow:auto;padding-bottom:24px}.dev{display:flex;flex-direction:column;min-height:0}
+.bar{display:flex;align-items:center;justify-content:space-between;height:44px}.bar h1{font-size:20px;font-weight:600}
+.round{width:40px;height:40px;border-radius:20px;display:grid;place-items:center}.round:hover{background:rgba(128,140,160,.16)}
+.pic{display:grid;place-items:center;height:186px}.pic p{color:var(--sub);font-size:14px;margin-top:2px}
+.card{background:var(--card);border-radius:20px}
+.state{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;min-height:76px}.state b{font-size:17px;font-weight:600;display:block}.state small{font-size:13px;color:var(--sub)}
+.state .r{text-align:right}.state .r b{color:var(--blue);font-size:22px;line-height:1.2}
+.speed{display:grid;grid-template-columns:1fr 1fr;margin-top:12px;padding:16px 0}.speed div{text-align:center}.speed div+div{border-left:1px solid var(--line)}
+.speed b{font-size:32px;font-weight:600;line-height:1.15;letter-spacing:-.01em;font-variant-numeric:tabular-nums}.speed i{font-style:normal;font-size:13px;color:var(--sub);margin-left:4px}.speed small{display:block;color:var(--sub);font-size:13px;margin-top:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.tile{padding:16px;min-height:104px;display:flex;flex-direction:column;justify-content:space-between;position:relative}.tile:hover,.item:hover{background:var(--press)}
+.tile b{font-size:16px;font-weight:600;display:block;line-height:1.25}.tile small{font-size:13px;color:var(--sub);display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tile svg{align-self:flex-end}
+.dev h2{font-size:20px;font-weight:600}.dev h2 span{color:var(--sub);font-weight:400;margin-left:6px}
+.search{display:flex;align-items:center;gap:10px;height:40px;border-radius:20px;background:var(--card);padding:0 16px;margin:10px 0 14px;color:var(--sub)}.search input{flex:1;outline:0;min-width:0;color:var(--text)}.search input::placeholder{color:var(--sub);opacity:1}.search:focus-within{box-shadow:0 0 0 2px var(--blue)}
+.scroll{overflow:auto;flex:1;padding-bottom:24px;scrollbar-width:thin}.grp{font-size:13px;color:var(--sub);padding:0 16px 8px;margin-top:18px}.grp:first-child{margin-top:0}
+.item{display:flex;align-items:center;gap:16px;width:100%;padding:0 16px;height:64px;position:relative}.item:first-child{border-radius:20px 20px 0 0}.item:last-child{border-radius:0 0 20px 20px}.item:only-child{border-radius:20px}
+.item+.item::before{content:"";position:absolute;top:0;left:56px;right:16px;height:1px;background:var(--line)}.item div{flex:1;min-width:0}.item b{font-weight:500;font-size:16px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.item small{color:var(--sub);font-size:13px}.item em{font-style:normal;font-size:13px;color:var(--blue)}.item.off b,.item.off svg{opacity:.5}
+.tabs{display:none}[hidden]{display:none!important}
+.msg{padding:18px 20px;font-size:15px}.msg b{font-size:17px;font-weight:600;display:block;margin-bottom:4px}.msg p{color:var(--sub)}.msg button{margin-top:14px}#upd{margin-bottom:12px}#upd .err{color:var(--bad)}
+.pill{height:44px;padding:0 24px;border-radius:22px;font-weight:600;text-align:center;white-space:nowrap;background:var(--tint);color:var(--blue)}.pill:hover{filter:brightness(.97)}.pill:active{filter:brightness(.92)}.pill.main{background:var(--fill);color:#fff}.pill.red{color:var(--bad)}.pill[aria-busy=true]{opacity:.6;pointer-events:none}
+.sk{color:transparent!important;background:var(--line);border-radius:8px}.warn{color:var(--warn)!important}.bad{color:var(--bad)!important}
+.empty{padding:20px 16px;color:var(--sub)}.empty button{margin-top:12px;display:block}
+.one{grid-column:span 2;min-height:76px;flex-direction:row;align-items:center}.one svg{align-self:center}
+dialog{border:0;padding:24px;background:var(--card);color:var(--text);border-radius:28px;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 40px);overflow:auto;margin:auto}dialog::backdrop{background:rgba(0,0,0,.35)}
+dialog h2{font-size:20px;font-weight:600;margin-bottom:4px}dialog>p,.hint{color:var(--sub);font-size:14px}dialog h3{font-size:15px;font-weight:600;margin:24px 0 2px}
+.f{display:block;margin-top:16px}.f span{font-size:14px;font-weight:500;display:block;margin-bottom:6px}.f input{width:100%;height:46px;border-radius:14px;background:var(--bg);padding:0 14px;outline:0;border:1.5px solid transparent}.f input:focus{border-color:var(--blue)}.f input[aria-invalid=true]{border-color:var(--bad)}
+.err{color:var(--bad);font-size:14px;margin-top:8px}.err:empty{display:none}.ok{color:var(--sub);font-size:14px;margin-top:8px}.ok:empty{display:none}
+.acts{display:flex;gap:12px;margin-top:24px}.acts .pill{flex:1;padding:0 12px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:10px 20px;margin:16px 0 4px;font-size:15px}.facts dt{color:var(--sub)}.facts dd{text-align:right;overflow-wrap:anywhere}
+.sw{padding:0;display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:52px;font-size:16px}.sw i{width:44px;height:26px;border-radius:13px;background:var(--off);position:relative;flex:none}.sw i::after{content:"";position:absolute;width:20px;height:20px;border-radius:10px;background:#fff;top:3px;left:3px}.sw[aria-checked=true] i{background:var(--fill)}.sw[aria-checked=true] i::after{left:21px}
+.big{font-size:26px;font-weight:600;letter-spacing:.01em;margin:2px 0 14px;user-select:all;overflow-wrap:anywhere}
+#lock{max-width:400px;margin:0 auto;padding:calc(48px + env(safe-area-inset-top)) 20px}#lock h1{font-size:24px;font-weight:600;margin-bottom:6px}#lock>p{color:var(--sub)}#lock .f input{font-size:24px;height:56px;letter-spacing:.2em}#lock .pill{width:100%;margin-top:20px}
+@media(prefers-reduced-motion:no-preference){.pill,.tile,.item,.sw i{transition:background-color .15s,filter .15s}.sw i::after{transition:left .15s}dialog[open]{animation:in .2s cubic-bezier(.2,.8,.2,1)}@keyframes in{from{transform:translateY(16px);opacity:0}}}
+@media(max-width:760px){.app{display:block;height:auto;padding:calc(8px + env(safe-area-inset-top)) 16px 24px}.tabs{display:flex;justify-content:center;gap:32px}.tabs button{height:44px;font-size:16px;color:var(--sub);position:relative}.tabs [aria-selected=true]{color:var(--blue);font-weight:600}.tabs [aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:4px;height:2px;border-radius:1px;background:var(--blue)}
+ body:not(.d) .dev,body.d .net>*:not(.bar):not(.tabs){display:none}.dev .bar{display:none}.scroll,.net{overflow:visible;padding-bottom:0}.pic{height:170px}}
+</style></head><body>
+<section id="lock" hidden><h1>Router Watch</h1><p>Enter the 6-digit PIN shown on your PC, under Use on phone.</p><form novalidate><label class="f"><span>PIN</span><input id="pin" inputmode="numeric" maxlength="6" autocomplete="off"></label><p class="err" role="alert"></p><button class="pill main">Unlock</button></form></section>
+<div class="app" hidden><section class="net">
+<div class="bar"><h1 id="model">Router Watch</h1><button class="round" id="gear" hidden aria-label="App settings"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2.8 20 7.400v9.200L12 21.200 4 16.600V7.400z"/><circle cx="12" cy="12" r="3.200"/></svg></button></div>
+<div class="tabs" role="tablist"><button role="tab" aria-selected="true">Network</button><button role="tab" aria-selected="false">Devices</button></div>
+<div class="pic"><div><svg width="236" height="140" viewBox="0 0 236 140" aria-hidden="true"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--body1)"/><stop offset="1" stop-color="var(--body2)"/></linearGradient><linearGradient id="b" x1="0" x2="1"><stop stop-color="var(--body2)"/><stop offset=".45" stop-color="var(--body1)"/><stop offset="1" stop-color="var(--body2)"/></linearGradient><filter id="f" x="-20%" y="-200%" width="140%" height="500%"><feGaussianBlur stdDeviation="6"/></filter></defs>
+<ellipse cx="118" cy="127" rx="92" ry="5" fill="var(--glow)" filter="url(#f)"/>
+<g fill="url(#b)" stroke="var(--edge)" stroke-width=".6"><rect x="34" y="12" width="9" height="86" rx="4.500"/><rect x="82" y="6" width="9" height="86" rx="4.500"/><rect x="145" y="6" width="9" height="86" rx="4.500"/><rect x="193" y="12" width="9" height="86" rx="4.500"/></g>
+<path d="M30 84h176c5 0 8 2 10 6l9 22c2 6-1 11-8 11H19c-7 0-10-5-8-11l9-22c2-4 5-6 10-6z" fill="url(#a)" stroke="var(--edge)" stroke-width=".7"/><path d="M12 113c0 6 3 10 8 10h196c5 0 8-4 8-10z" fill="var(--body2)" opacity=".75"/>
+<g fill="var(--teal)"><circle cx="103" cy="117.500" r="1.500"/><circle cx="111" cy="117.500" r="1.500"/><circle cx="119" cy="117.500" r="1.500"/></g><circle cx="133" cy="117.500" r="1.500" fill="var(--edge)"/></svg></div></div>
+<div class="card msg" id="upd" hidden><b id="updh"></b><p id="updt"></p><button class="pill main" id="updb">Update now</button><p class="err" role="alert"></p></div>
+<div class="card msg" id="msg" role="status" hidden><b id="msgh"></b><p id="msgt"></p><button class="pill main" id="msgb">Connect router</button></div>
+<div id="live"><div class="card state"><div><b id="net"></b><small id="neti"></small></div><div class="r" id="fib"><b id="fibre"></b><small>Fibre signal</small></div></div>
+<div class="card speed"><div><b id="down"></b><i>Mbps</i><small>Download speed</small></div><div><b id="up"></b><i>Mbps</i><small>Upload speed</small></div></div>
+<div class="two">
+<button class="card tile" id="site"><span><b>Router settings</b><small>Already signed in</small></span><svg width="36" height="36" viewBox="0 0 36 36"><rect x="4" y="18" width="28" height="12" rx="4" fill="var(--blue)"/><path d="M9 18V8M27 18V8" stroke="var(--sky)" stroke-width="3" stroke-linecap="round"/><circle cx="11" cy="24" r="1.700" fill="#fff"/><circle cx="16.500" cy="24" r="1.700" fill="#fff"/></svg></button>
+<button class="card tile" id="wifi"><span><b>Wi-Fi</b><small id="wifis"></small></span><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke-width="3.400" stroke-linecap="round"><path d="M5 14.500a18.500 18.500 0 0 1 26 0" stroke="var(--sky)"/><path d="M10.500 20.200a10.800 10.800 0 0 1 15 0" stroke="var(--blue)"/><circle cx="18" cy="27" r="2.800" fill="var(--blue)"/></svg></button>
+<button class="card tile" id="phone"><span><b>Use on phone</b><small id="phones"></small></span><svg width="36" height="36" viewBox="0 0 36 36"><rect x="9" y="3" width="18" height="30" rx="4.500" fill="var(--teal)"/><rect x="12" y="7" width="12" height="19" rx="1.500" fill="#fff" opacity=".85"/><circle cx="18" cy="29.600" r="1.400" fill="#fff"/></svg></button>
+<button class="card tile" id="restart"><span><b>Restart</b><small>Takes 2 to 4 minutes</small></span><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke-linecap="round"><path d="M11 9.500a12 12 0 1 0 14 0" stroke="var(--sky)" stroke-width="3.400"/><path d="M18 4.500v12" stroke="var(--blue)" stroke-width="3.400"/></svg></button>
+</div><p class="err" id="acterr" role="alert"></p></div></section>
+<section class="dev"><div class="bar"><h2>Connected devices<span id="count" aria-live="polite"></span></h2></div>
+<label class="search"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round"><circle cx="8" cy="8" r="5.500"/><path d="m12.200 12.200 3.600 3.600"/></svg><input id="q" placeholder="Search devices" aria-label="Search devices"></label><div class="scroll" id="list"></div></section></div>
+<dialog id="sheet"></dialog>
+<script>
+const $=i=>document.getElementById(i),esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/*api*/
+const api={
+  async call(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json','X-Router-Watch':'1'},body:JSON.stringify(body)}:{cache:'no-store'});let j={};try{j=await r.json()}catch(e){}
+    if(r.status===401){locked();throw Object.assign(new Error('Enter the PIN again.'),{quiet:1})}if(!r.ok)throw new Error(j.error||'That didn\u2019t work. Try again.');return j},
+  state(){return api.call('/api/state')},act(action,mac,name){return api.call('/api/do',{action,mac,name})},
+  async pc(action,o){const r=await api.call('/api/pc',{action,...o});if(r.error)throw Object.assign(new Error(r.error),{field:r.field});return r},
+  async site(){const t=await api.call('/api/ticket',{}),u='http://'+location.hostname+':'+t.port+'/router-watch-open?t='+t.ticket;if(S.pc)window.open(u,'_blank','noopener');else location.href=u},
+  lost:'Can\u2019t reach your PC. Check that it is on, awake and on the same Wi-Fi as this phone. Trying again by itself.'};
+/*/api*/
+const I={phone:'<rect x="7" y="2.500" width="10" height="19" rx="2.400"/><path d="M10.800 18.600h2.400"/>',laptop:'<rect x="4.500" y="5" width="15" height="10.500" rx="1.800"/><path d="M2.500 19h19"/>',tv:'<rect x="2.500" y="4.500" width="19" height="12.500" rx="1.800"/><path d="M8.500 20.500h7"/>',tablet:'<rect x="5" y="2.500" width="14" height="19" rx="2.200"/><path d="M10.800 18.600h2.400"/>',router:'<rect x="3" y="13" width="18" height="7" rx="2.200"/><path d="M7 13V5M17 13V5M7 16.500h.01M10 16.500h.01"/>',other:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6"/>'};
+const kind=d=>{const n=(d.name+' '+d.brand).toLowerCase();return /ipad|tab(let)?\b/.test(n)?'tablet':/iphone|phone|galaxy|pixel|redmi|tecno|infinix|itel|oppo|vivo/.test(n)?'phone':/\btv\b|fire|roku|chromecast|bravia/.test(n)?'tv':/laptop|macbook|\bpc\b|desktop|computer/.test(n)?'laptop':/^router|\brouter\b/.test(n)?'router':d.hidden?'phone':'other'};
+const icon=k=>`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
+let S=null,timer=0,fails=0;
+const put=(id,t,c)=>{const e=$(id);e.textContent=t||'00';e.className=t?(c||''):'sk'};
+function draw(){
+  document.querySelector('.app').hidden=false;$('lock').hidden=true;$('model').textContent=S.model||'Router Watch';$('gear').hidden=!S.pc;$('phone').hidden=!S.pc;$('restart').classList.toggle('one',!S.pc);
+  const off=!S.connected,m=S.message;$('msg').hidden=!off&&!m;$('live').hidden=off||!!m;
+  $('msgh').textContent=off?(m?'Sign in again':'Connect your router'):'Router';$('msgh').hidden=!off;$('msgt').textContent=m||(S.pc?'Sign in once. After that, Router Watch opens your router for you without asking again.':'Open Router Watch on your PC and press Connect router.');$('msgb').hidden=!(off&&S.pc);
+  const l=S.live||{};put('net',l.net,l.netBad?'bad':'');$('neti').textContent=l.netInfo||'\u00a0';put('fibre',S.live?l.fibre||'Unknown':'',l.fibreTone);$('fib').title=l.fibreInfo||'';put('down',l.down);put('up',l.up);$('wifis').textContent=l.wifi||'Reading...';$('phones').textContent=S.phone&&S.phone.on?'On':'Off';
+  $('upd').hidden=!S.update;if(S.update){$('updh').textContent='Update ready';$('updt').textContent=S.update.notes||'Version '+S.update.version}
+  list()}
+$('updb').onclick=async e=>{const b=e.target,er=$('upd').querySelector('.err');b.setAttribute('aria-busy',true);b.textContent='Updating...';er.textContent='';try{await api.pc('update');$('updt').textContent='Router Watch is closing and will open again in a moment.'}catch(x){er.textContent=x.message;b.removeAttribute('aria-busy');b.textContent='Update now'}};
+function list(){
+  const q=$('q').value.trim().toLowerCase(),on=S.devices.filter(d=>d.online),v=S.devices.filter(d=>!q||[d.name,d.brand,d.ip,d.mac,d.port].join('\n').toLowerCase().includes(q));$('count').textContent=on.length;
+  const g=[['New',v.filter(d=>!d.known)],['Wi-Fi 5 GHz'],['Wi-Fi 2.4 GHz'],['Wi-Fi'],['Cable'],['Online'],['Not connected',v.filter(d=>d.known&&!d.online)]],k=d=>/^Wi-Fi/.test(d.port)?d.port:/^Cable/.test(d.port)?'Cable':'Online';
+  for(const x of g)if(!x[1])x[1]=v.filter(d=>d.known&&d.online&&k(d)===x[0]);
+  const html=g.filter(x=>x[1].length).map(([t,ds])=>`<div class="grp">${t}</div><div class="card">${ds.map(d=>`<button class="item${d.online?'':' off'}" data-mac="${esc(d.mac)}">${icon(kind(d))}<div><b>${esc(d.name)}</b><small>${esc(d.online?(t==='New'&&d.port?d.port+', ':'')+d.ip:d.seen)}</small></div><svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="var(--sub)" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round" opacity=".6"><path d="m1 1 6 6-6 6"/></svg></button>`).join('')}</div>`).join('')
+    ||`<div class="card empty">${q?`No devices match \u201c${esc($('q').value.trim())}\u201d.<button class="pill" id="clear">Clear search</button>`:S.scanned===false?'Looking for devices on your network...':'No devices found yet. Check that you are on your home network.'}</div>`;
+  if(list.last!==html){const f=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.mac;$('list').innerHTML=list.last=html;if(f){const b=[...$('list').querySelectorAll('.item')].find(x=>x.dataset.mac===f);if(b)b.focus({preventScroll:true})}}}
+async function load(){clearTimeout(timer);
+  try{S=await api.state();fails=0;draw()}catch(e){if(e.quiet)return;if(++fails>1){document.querySelector('.app').hidden=false;$('msg').hidden=false;$('live').hidden=true;$('msgh').hidden=true;$('msgb').hidden=true;$('msgt').textContent=api.lost}}
+  if(!document.hidden)timer=setTimeout(load,3000)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else if($('lock').hidden)load()});
+function locked(){clearTimeout(timer);document.querySelector('.app').hidden=true;$('lock').hidden=false;$('pin').focus()}
+document.querySelector('#lock form').onsubmit=async e=>{e.preventDefault();const f=e.target,er=f.querySelector('.err'),b=f.querySelector('button'),v=$('pin').value.trim();
+  if(!/^\d{6}$/.test(v)){er.textContent='Enter all 6 digits.';$('pin').setAttribute('aria-invalid',true);return}b.setAttribute('aria-busy',true);
+  try{await api.call('/api/pin',{pin:v});$('pin').value='';load()}catch(x){er.textContent=x instanceof TypeError?api.lost:x.message;$('pin').setAttribute('aria-invalid',true);$('pin').select()}b.removeAttribute('aria-busy')};
+$('pin').oninput=()=>{document.querySelector('#lock .err').textContent='';$('pin').removeAttribute('aria-invalid')};
+$('q').oninput=list;
+document.querySelectorAll('.tabs button').forEach((b,i,a)=>b.onclick=()=>{a.forEach(x=>x.setAttribute('aria-selected',x===b));document.body.classList.toggle('d',i===1)});
+
+// ---- sheets: one dialog, filled per task. go() runs an action with a busy button and shows any error in the sheet.
+const sh=$('sheet');sh.onclick=e=>{if(e.target===sh&&!sh.querySelector('input'))sh.close()};
+function sheet(h){sh.innerHTML=h;sh.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>sh.close());sh.querySelectorAll('input').forEach(i=>i.oninput=()=>{i.removeAttribute('aria-invalid');const e=sh.querySelector('.err');if(e)e.textContent=''});if(!sh.open)sh.showModal()}
+async function go(b,busy,f){const t=b.textContent,e=sh.querySelector('.err');b.setAttribute('aria-busy',true);b.textContent=busy;if(e)e.textContent='';
+  try{await f()}catch(x){const m=x instanceof TypeError?api.lost:x.message;if(e)e.textContent=m;const i=x.field&&sh.querySelector(`[name=${x.field}]`);if(i){i.setAttribute('aria-invalid',true);i.focus()}}finally{b.removeAttribute('aria-busy');b.textContent=t}}
+const field=(n,l,v,x='')=>`<label class="f"><span>${l}</span><input name="${n}" value="${esc(v)}" autocomplete="off" spellcheck="false" ${x}></label>`,val=n=>sh.querySelector(`[name=${n}]`).value.trim();
+const sw=(id,l,on)=>`<button class="sw" role="switch" id="${id}" type="button" aria-checked="${!!on}">${l}<i></i></button>`;
+sh.addEventListener('click',e=>{const b=e.target.closest('.sw');if(b)b.setAttribute('aria-checked',b.getAttribute('aria-checked')!=='true')});
+const isOn=id=>$(id).getAttribute('aria-checked')==='true';
+
+$('list').onclick=e=>{if(e.target.id==='clear'){$('q').value='';list();$('q').focus();return}const b=e.target.closest('.item');if(b)device(S.devices.find(d=>d.mac===b.dataset.mac))};
+function device(d){
+  sheet(`<h2>${esc(d.name)}</h2><p>${esc(d.online?'Connected':d.seen)}</p><dl class="facts">${[['Connection',d.port||'Not known'],['Address',d.ip],['Brand',d.brand],['Hardware address',d.mac]].filter(x=>x[1]).map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
+  <form novalidate>${field('name','Name',d.name,'maxlength="60"')}${api.simple?'':sw('watch','Alert me when it joins or leaves',d.watch)}<p class="err" role="alert"></p>
+  <div class="acts">${api.simple?'<button type="button" class="pill" data-x>Cancel</button>':'<button type="button" class="pill red" id="rm">Remove</button>'}<button class="pill main">Save</button></div></form>${api.simple||d.known?'':'<div class="acts"><button class="pill" id="kn">I know this device</button></div>'}`);
+  sh.querySelector('form').onsubmit=e=>{e.preventDefault();const b=sh.querySelector('.main'),n=val('name');go(b,'Saving...',async()=>{if(!n)throw Object.assign(new Error('Enter a name, such as Living room TV.'),{field:'name'});if(n!==d.name)await api.act('rename',d.mac,n);if(!api.simple&&isOn('watch')!==d.watch)await api.act(isOn('watch')?'watch':'unwatch',d.mac);sh.close();load()})};
+  if($('kn'))$('kn').onclick=e=>go(e.target,'Saving...',async()=>{await api.act('known',d.mac);sh.close();load()});
+  if($('rm'))$('rm').onclick=()=>{sheet(`<h2>Remove ${esc(d.name)}?</h2><p>Its name here is forgotten. Nothing changes on the router, so if it is still connected it comes back as new.</p><p class="err" role="alert"></p><div class="acts"><button class="pill" data-x autofocus>Cancel</button><button class="pill red" id="rm2">Remove</button></div>`);$('rm2').onclick=e=>go(e.target,'Removing...',async()=>{await api.act('remove',d.mac);sh.close();load()})}}
+$('restart').onclick=()=>{sheet('<h2>Restart the router?</h2><p>Everyone at home loses internet and Wi-Fi for 2 to 4 minutes. No settings are changed.</p><p class="err" role="alert"></p><div class="acts"><button class="pill" data-x autofocus>Cancel</button><button class="pill main" id="rs">Restart</button></div>');$('rs').onclick=e=>go(e.target,'Restarting...',async()=>{await api.act('restart');sh.close();load()})};
+$('site').onclick=()=>{$('acterr').textContent='';api.site().catch(e=>$('acterr').textContent=e.message)};
+$('wifi').onclick=()=>{const l=S.live||{};sheet(`<h2>Wi-Fi</h2><p>${esc(l.wifi||'Reading...')}</p>${l.wifiNames?`<dl class="facts"><dt>Networks</dt><dd>${esc(l.wifiNames)}</dd></dl>`:''}<p class="hint">To change the name or password, use the router's own settings.</p><div class="acts"><button class="pill" data-x>Close</button><button class="pill main" id="ws">Router settings</button></div>`);$('ws').onclick=()=>{sh.close();$('site').click()}};
+async function connect(){const c=await api.pc('settings');
+  sheet(`<h2>Connect your router</h2><p>Use the login for the router's own page. You only do this once. Windows encrypts it and it stays on this PC.</p><form novalidate>${field('host','Router address',c.host)}${field('user','Username',c.user)}${field('pass','Password','','type="password"')}<p class="err" role="alert"></p><div class="acts"><button type="button" class="pill" data-x>Cancel</button><button class="pill main">Connect</button></div></form>`);sh.querySelector('[name=pass]').focus();
+  sh.querySelector('form').onsubmit=e=>{e.preventDefault();go(sh.querySelector('.main'),'Connecting...',async()=>{await api.pc('connect',{host:val('host'),user:val('user'),pass:sh.querySelector('[name=pass]').value});sh.close();load()})}}
+$('msgb').onclick=()=>connect().catch(()=>{});
+$('gear').onclick=async()=>{const c=await api.pc('settings');
+  sheet(`<h2>Settings</h2><h3>Router login</h3><p class="hint">${c.saved?`Saved for ${esc(c.user)} at ${esc(c.host)}`:'Not saved yet'}</p><div class="acts" style="margin-top:10px"><button class="pill" id="cl">${c.saved?'Change login':'Connect router'}</button>${c.saved?'<button class="pill red" id="fl">Forget login</button>':''}</div>
+  <h3>Alerts</h3>${sw('pop','Show new devices in Windows',c.popups)}${sw('st','Start with Windows',c.startup)}
+  <h3>Updates</h3><p class="hint" id="uv">Version ${esc(c.version)}</p>${sw('au','Update by itself',c.autoupdate)}<div class="acts" style="margin-top:4px"><button class="pill" id="cu">Check for updates</button></div>
+  <h3>Telegram</h3><p class="hint">In Telegram, message @BotFather, send /newbot and paste the token here. Then press Start in your new bot.</p>${field('token','Bot token',c.token)}${field('chat','Chat ID',c.chat)}<div class="acts" style="margin-top:12px"><button class="pill" id="fc">Find chat ID</button><button class="pill" id="tm">Send test</button></div>
+  <p class="ok" role="status"></p><p class="err" role="alert"></p><div class="acts"><button class="pill" data-x>Cancel</button><button class="pill main" id="sv">Save</button></div>`);
+  const ok=sh.querySelector('.ok'),need=()=>{ok.textContent='';if(!val('token'))throw Object.assign(new Error('Paste the bot token first.'),{field:'token'})};
+  $('cl').onclick=()=>connect();if($('fl'))$('fl').onclick=e=>go(e.target,'Forgetting...',async()=>{await api.pc('forget');sh.close();load()});
+  $('fc').onclick=e=>go(e.target,'Finding...',async()=>{need();sh.querySelector('[name=chat]').value=(await api.pc('findchat',{token:val('token')})).chat;ok.textContent='Found. Press Send test to check it.'});
+  $('tm').onclick=e=>go(e.target,'Sending...',async()=>{need();if(!val('chat'))throw Object.assign(new Error('Press Find chat ID first.'),{field:'chat'});await api.pc('test',{token:val('token'),chat:val('chat')});ok.textContent='Sent. Check Telegram.'});
+  $('cu').onclick=e=>go(e.target,'Checking...',async()=>{const v=(await api.pc('checkupdate')).version;$('uv').textContent=v?'Version '+v+' is ready. Close this and press Update now.':'Version '+c.version+' is the newest.';load()});
+  $('sv').onclick=e=>go(e.target,'Saving...',async()=>{await api.pc('save',{token:val('token'),chat:val('chat'),popups:isOn('pop'),autoupdate:isOn('au'),startup:isOn('st')});sh.close()})};
+$('phone').onclick=()=>phone();
+function phone(){const p=S.phone;
+  if(!p.on){sheet('<h2>Use on phone</h2><p>Opens this same screen in your phone\u2019s browser, on your home Wi-Fi, while this PC is on. It needs a PIN.</p><p class="hint" style="margin-top:12px">If Windows asks about network access, allow it on private networks.</p><p class="err" role="alert"></p><div class="acts"><button class="pill" data-x>Cancel</button><button class="pill main" id="po">Turn on</button></div>');$('po').onclick=e=>go(e.target,'Turning on...',async()=>{await api.pc('phoneon');S=await api.state();draw();phone()});return}
+  sheet(`<h2>Use on phone</h2><h3>Open this on your phone</h3><div class="big">http://${esc(p.address)}</div><h3>Enter this PIN</h3><div class="big">${esc(p.pin)}</div><p class="hint">To keep it like an app, use your browser's Share or menu button and choose Add to Home Screen. If the page doesn't open, allow Router Watch in Windows Firewall on private networks.</p><p class="err" role="alert"></p><div class="acts"><button class="pill red" id="pf">Turn off</button><button class="pill" id="pn">New PIN</button><button class="pill main" data-x>Done</button></div>`);
+  const redo=(b,t,a)=>go(b,t,async()=>{await api.pc(a);S=await api.state();draw();a==='phoneoff'?sh.close():phone()});$('pf').onclick=e=>redo(e.target,'Turning off...','phoneoff');$('pn').onclick=e=>redo(e.target,'Changing...','newpin')}
+load();
+</script></body></html>

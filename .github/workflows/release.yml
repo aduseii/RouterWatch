@@ -1,0 +1,26 @@
+# Raise VERSION, add a section to CHANGES.md, push to main: this builds, tests and publishes. Installed apps pick it up within 6 hours.
+name: Release
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: write }
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq mono-mcs mono-runtime libmono-system-windows-forms4.0-cil libmono-system-web-extensions4.0-cil libmono-system-security4.0-cil libmono-system-io-compression4.0-cil
+      - name: Build
+        run: sh build.sh
+      - name: Test the router code
+        run: |
+          mcs -sdk:4.5 -out:/tmp/ct.exe test/ClientTest.cs src/HuaweiRouter.cs
+          python3 test/fake_router.py 8099 /tmp/req.log & sleep 2
+          mono /tmp/ct.exe 127.0.0.1:8099
+      - name: Publish if this version is new
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(tr -d '\r\n ' < VERSION)
+          gh release view "v$V" >/dev/null 2>&1 && { echo "v$V is already out"; exit 0; }
+          gh release create "v$V" dist/Router-Watch.zip dist/Router-Watch.js dist/update.json --title "Router Watch $V" --notes "$(python3 -c "import json;print(json.load(open('dist/update.json'))['notes'])")"
