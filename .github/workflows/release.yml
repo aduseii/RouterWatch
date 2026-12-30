@@ -33,6 +33,17 @@ jobs:
       - name: Updates itself from 3.1.1, the version with the port bug
         shell: pwsh
         run: repo/test/update.ps1 updates/old updates/new fixed
+      - name: Router settings opens fully inside the app
+        shell: pwsh
+        run: |
+          $log = "$env:APPDATA\RouterWatch\error.log"; Remove-Item $log -ErrorAction SilentlyContinue
+          $fake = Start-Process python "tests/fake_router.py 8098 site.log" -PassThru; Start-Sleep 3
+          $env:ROUTERWATCH_TEST_SITE = "127.0.0.1:8098"
+          $p = Start-Process updates/new/RouterWatch.exe "--portable --site-test" -PassThru
+          $p.WaitForExit(60000) | Out-Null
+          $text = if (Test-Path $log) { Get-Content $log -Raw } else { "nothing logged" }
+          $text; Stop-Process $fake -Force
+          if ($text -notmatch "Router home.*Frame content ok") { throw "The router's page did not load fully" }
       - name: Shows the old bug, to prove the test catches it
         shell: pwsh
         run: |

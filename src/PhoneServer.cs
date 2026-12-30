@@ -150,12 +150,14 @@ namespace RouterWatch
             return r;
         }
 
+        const string Loose = "loose";      // router pages: some scripts there carry the wrong type, and strict browsers would refuse them
         static void Write(Stream s, int code, string type, byte[] body, params string[] extra)
         {
             var sb = new StringBuilder("HTTP/1.1 " + code + " " + (code == 200 ? "OK" : code == 302 ? "Found" : "Status") + "\r\n");
             if (type != null) sb.Append("Content-Type: " + type + "\r\n");
-            sb.Append("Content-Length: " + body.Length + "\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n");
-            foreach (string e in extra) sb.Append(e.Replace("\r", "").Replace("\n", "") + "\r\n");
+            sb.Append("Content-Length: " + body.Length + "\r\nConnection: close\r\n");
+            if (!extra.Contains(Loose)) sb.Append("X-Content-Type-Options: nosniff\r\n");
+            foreach (string e in extra.Where(x => x != Loose)) sb.Append(e.Replace("\r", "").Replace("\n", "") + "\r\n");
             byte[] head = Encoding.ASCII.GetBytes(sb + "\r\n");
             s.Write(head, 0, head.Length); s.Write(body, 0, body.Length); s.Flush();
         }
@@ -286,7 +288,8 @@ namespace RouterWatch
             try
             {
                 var a = router.PassThrough(r.Method, r.Target, r.H("Host"), r.H("Referer"), r.H("Content-Type"), r.H("X-Requested-With"), r.Body);
-                var extra = new List<string>();
+                var extra = new List<string> { Loose };
+                if (r.Path == "/index.asp") extra.Add("Set-Cookie: Cookie=" + router.PlainCookie + "; Path=/; SameSite=Strict");
                 if (a.Location.Length > 0) extra.Add("Location: " + a.Location);
                 if (a.CacheControl.Length > 0) extra.Add("Cache-Control: " + a.CacheControl);
                 Write(s, a.Status, a.ContentType.Length > 0 ? a.ContentType : TypeOf(r.Path), a.Body, extra.ToArray());

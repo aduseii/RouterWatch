@@ -13,8 +13,9 @@ DEV = [("192.168.100.7","02:00:5e:00:00:02","SSID1","Online","","Ama phone"),("1
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
-    def out(self, body, code=200, cookie=None):
+    def out(self, body, code=200, cookie=None, ctype=None):
         b = ('\ufeff' + body).encode(); self.send_response(code); self.send_header('Content-Length', len(b))
+        if ctype: self.send_header('Content-Type', ctype)
         if cookie: self.send_header('Set-Cookie', cookie)
         self.end_headers(); self.wfile.write(b)
     def go(self, m):
@@ -35,7 +36,9 @@ class H(BaseHTTPRequestHandler):
         if path == '/test/expire': S['sid'] = None; return self.out('ok')
         if path == '/test/state': return self.out(json.dumps({k: S[k] for k in ('logins','bad','sid')}))
         if not S['sid'] or os.environ.get('OLD','CookieHttp') + '=sid=' + S['sid'] not in ck: return self.out('<html><title>403 Forbidden</title></html>', 403)
-        if path == '/index.asp': return self.out("<html><title>HG8145X6-10</title><script>var ProductName = 'HG8145X6\\x2d10';</script><h1>Router home</h1><a href='/html/wifi.asp'>Wi-Fi</a></html>")
+        if path == '/index.asp': return self.out("<html><title>HG8145X6-10</title><script>var ProductName = 'HG8145X6\\x2d10';</script><h1>Router home</h1><a href='/html/wifi.asp'>Wi-Fi</a><iframe id='f'></iframe><script src='/resource/menu.js'></script></html>")
+        if path == '/resource/menu.js': return self.out("document.getElementById('f').src='http://"+self.headers.get('Host')+"/html/frame.asp?'+(document.cookie.indexOf('Language')>0?'ok':'nocookie');", ctype='text/html')
+        if path == '/html/frame.asp': return self.out('<html><p>Frame content '+self.path.split('?')[1]+'</p></html>')
         if path == '/html/wifi.asp': return self.out('<html><h1>Wi-Fi page</h1>referer=%s</html>' % self.headers.get('Referer'))
         if path == '/html/wifi/set.cgi': return self.out('<html>saved %s origin=%s</html>' % (body, self.headers.get('Origin')))
         if path.endswith('GetRandToken.asp') and os.environ.get('NOTOKEN'): return self.out('Forbidden',403)

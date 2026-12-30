@@ -13,6 +13,8 @@ namespace RouterWatch
     class WebHost : Panel
     {
         public Func<string> Url; public Action<string> PopUp;
+        public string Address = "";                     // the router's address, when this shows its website
+        public Func<CoreWebView2, Task> Prepare;       // runs before the first page
         readonly Label head = new Label(), note = new Label();
         readonly ActionButton go = new ActionButton("Open in browser", true);
         static Task<CoreWebView2Environment> env;
@@ -41,15 +43,17 @@ namespace RouterWatch
             try
             {
                 if (env == null) env = CoreWebView2Environment.CreateAsync(null, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RouterWatch", "WebView"), null);
-                var v = new WebView2 { Dock = DockStyle.Fill, Visible = false, DefaultBackgroundColor = Theme.Canvas };
+                var v = new WebView2 { Dock = DockStyle.Fill, Visible = false, DefaultBackgroundColor = Address.Length > 0 ? Color.White : Theme.Canvas };
                 Controls.Add(v);
                 await v.EnsureCoreWebView2Async(await env);
                 var c = v.CoreWebView2;
                 c.Settings.IsPasswordAutosaveEnabled = false; c.Settings.AreDevToolsEnabled = false; c.Settings.IsStatusBarEnabled = false;
-                c.NavigationStarting += (s, e) => { if (!Local(e.Uri)) { e.Cancel = true; Outside(e.Uri); } };
-                c.NewWindowRequested += (s, e) => { e.Handled = true; if (!Local(e.Uri)) Outside(e.Uri); else if (PopUp != null) PopUp(e.Uri); else c.Navigate(e.Uri); };
-                view = v; c.Navigate(Url()); v.Visible = true; v.BringToFront(); v.Focus();
+                c.NavigationStarting += (s, e) => { if (!Mine(e.Uri)) { e.Cancel = true; Outside(e.Uri); } };
+                c.NewWindowRequested += (s, e) => { e.Handled = true; if (!Mine(e.Uri)) Outside(e.Uri); else if (PopUp != null) PopUp(e.Uri); else c.Navigate(e.Uri); };
+                view = v; if (Prepare != null) { await Prepare(c); if (IsDisposed) return; }
+                c.Navigate(Address.Length > 0 ? "http://" + Address + "/index.asp" : Url()); v.Visible = true; v.BringToFront(); v.Focus();
             }
+            catch (RouterException ex) { if (!IsDisposed) { Fail("The router didn't open", ex.Message + " Close this window and try again."); PerformLayout(); } }
             catch (Exception ex)
             {
                 env = null; Store.Log("Window: " + ex);
@@ -58,18 +62,66 @@ namespace RouterWatch
                 Outside(Url());
             }
         }
+        bool Mine(string uri) { Uri u; return Local(uri) || (Address.Length > 0 && Uri.TryCreate(uri, UriKind.Absolute, out u) && u.Host == Address.Split(':')[0]); }
+        public void Say(string title) { head.Text = title; }
         static bool Local(string uri) { Uri u; return uri == "about:blank" || (Uri.TryCreate(uri, UriKind.Absolute, out u) && u.Host == "127.0.0.1" && (u.Port == PhoneServer.PagePort || u.Port == PhoneServer.RouterPort)); }
         static void Outside(string uri) { Uri u; if (Uri.TryCreate(uri, UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https")) try { if (Environment.OSVersion.Platform == PlatformID.Win32NT) Process.Start(u.AbsoluteUri); else Process.Start("/usr/bin/xdg-open", u.AbsoluteUri); } catch (Exception ex) { Store.Log("Browser: " + ex.Message); } }
     }
 
-    /// The router's own website, already signed in. Nothing on it is clicked or changed by the app.
+    /// The router's own website, already signed in. The window goes straight to the router with the app's session,
+    /// so every page and frame works as in a normal browser. Nothing on it is clicked or changed by the app.
     class RouterWindow : Form
     {
-        public RouterWindow(Func<string> url)
+        readonly HuaweiRouter router; readonly WebHost web; CoreWebView2 core;
+        bool leaving; int renewed, logged;
+
+        public RouterWindow(HuaweiRouter router, Func<string> fallback)
         {
+            this.router = router;
             Theme.Frame(this); Text = "Router settings"; StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(Theme.S(1180), Theme.S(780)); MinimumSize = new Size(Theme.S(640), Theme.S(480));
-            var w = new WebHost { Dock = DockStyle.Fill, Url = url }; Controls.Add(w); Shown += delegate { w.Open(); };
+            web = new WebHost { Dock = DockStyle.Fill, Url = fallback, Address = router.Host, Prepare = Prepare }; Controls.Add(web);
+            Shown += delegate { web.Say("Signing in..."); web.Open(); };
+            FormClosing += delegate { try { if (core != null) core.CookieManager.DeleteAllCookies(); } catch (Exception) { } };
         }
+
+        async Task Prepare(CoreWebView2 c)
+        {
+            core = c; c.Settings.UserAgent = HuaweiRouter.Agent;
+            await GiveSession();
+            c.NavigationStarting += (s, e) => { if (e.Uri.IndexOf("logout", StringComparison.OrdinalIgnoreCase) >= 0) leaving = true; };
+            c.WebResourceResponseReceived += (s, e) =>
+            {
+                try { if (e.Response.StatusCode >= 400 && logged++ < 40) Store.Log("Site: " + e.Response.StatusCode + " " + new Uri(e.Request.Uri).AbsolutePath); } catch (Exception) { }
+            };
+            c.NavigationCompleted += async (s, e) =>
+            {
+                try
+                {
+                    string r = await c.ExecuteScriptAsync("document.getElementById('txt_Username')?1:0");
+                    if (r != "1") return;
+                    if (leaving) { router.SignedOutThere(); Close(); return; }                       // they pressed Logout
+                    if (++renewed > 3) return;                                                      // then their own sign-in form stays
+                    router.SignedOutThere(); await GiveSession(); if (!IsDisposed) c.Navigate("http://" + router.Host + "/index.asp");
+                }
+                catch (Exception ex) { Store.Log("Site: " + ex.Message); }
+            };
+        }
+
+        async Task GiveSession()
+        {
+            var cookies = await Task.Run(() => router.SessionCookies());
+            if (IsDisposed) return;
+            core.CookieManager.DeleteAllCookies();
+            foreach (var k in cookies) core.CookieManager.AddOrUpdateCookie(core.CookieManager.CreateCookie(k.Key, k.Value, router.Host.Split(':')[0], "/"));
+        }
+
+#if TEST
+        /// For the test on real Windows: what the page and its frame really show.
+        public async Task<string> Look()
+        {
+            return core == null ? "no window" : await core.ExecuteScriptAsync("location.pathname+' | '+document.body.innerText.slice(0,60)+' | '+(document.querySelector('iframe')?document.querySelector('iframe').contentDocument.body.innerText:'no frame')");
+        }
+#endif
     }
 }

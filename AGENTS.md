@@ -16,6 +16,7 @@ PCs look every 6 hours and swap the new version in while the app is out of sight
 | `src/ui.html` | The screen, shared by the PC window, the phone page and the iPhone version |
 | `src/Main.cs` | Start-up, install, window, tray, alerts, everything the page can ask for |
 | `src/HuaweiRouter.cs` | Reads the router. `Allowed` is the full list of addresses the app may use by itself |
+| `src/RouterWindow.cs` | The app's own window, and the router's website inside it: goes straight to the router with the app's session cookies |
 | `src/PhoneServer.cs` | Serves the page and passes the router's own site through. Tickets, PIN, who may do what |
 | `src/Updater.cs` | Finds, checks and installs updates |
 | `src/Names.cs` | Works out device names, brands and Android version from what devices announce |

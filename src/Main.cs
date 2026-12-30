@@ -76,6 +76,15 @@ namespace RouterWatch
             // Versions up to 3.1.1 start the new one in a way that hands it their open ports, which then stay taken.
             // Starting once more through Windows' shell hands over nothing, and this copy lets go of them as it closes.
             if (args.Contains("--updated") && Environment.OSVersion.Platform == PlatformID.Win32NT) { StartAgain("--replaced" + (args.Contains("--tray") ? " --tray" : "")); return; }
+#if TEST
+            if (args.Contains("--site-test"))
+            {
+                var w = new RouterWindow(new HuaweiRouter(Environment.GetEnvironmentVariable("ROUTERWATCH_TEST_SITE"), "root", "right&pass+1"), () => "about:blank");
+                var look = new System.Windows.Forms.Timer { Interval = 15000 };
+                look.Tick += async delegate { look.Stop(); string seen; try { seen = await w.Look(); } catch (Exception ex) { seen = ex.ToString(); } Store.Log("Seen: " + seen); w.Close(); };
+                look.Start(); Application.Run(w); return;
+            }
+#endif
             if (!TakeMutex(args.Contains("--updated") || args.Contains("--replaced"))) return;
             Updater.CleanUp();
             bool made;
@@ -449,7 +458,8 @@ namespace RouterWatch
         void OpenRouterSite(string url)
         {
             if (siteWindow != null) { if (siteWindow.WindowState == FormWindowState.Minimized) siteWindow.WindowState = FormWindowState.Normal; siteWindow.Activate(); return; }
-            siteWindow = new RouterWindow(() => "http://127.0.0.1:" + PhoneServer.RouterPort + "/router-watch-open?t=" + server.NewTicket());
+            if (router == null) { Open(); return; }
+            siteWindow = new RouterWindow(router, () => "http://127.0.0.1:" + PhoneServer.RouterPort + "/router-watch-open?t=" + server.NewTicket());
             siteWindow.FormClosed += delegate { siteWindow = null; siteSeen = DateTime.MinValue; };
             siteWindow.Show();
         }

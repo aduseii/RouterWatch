@@ -259,9 +259,11 @@ namespace RouterWatch
             }
         }
 
+        static readonly Encoding Latin = Encoding.GetEncoding(28591);     // every byte survives the round trip
+        public const string Agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
         static void LikeBrowser(HttpWebRequest req)
         {
-            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
+            req.UserAgent = Agent;
             req.Accept = "*/*"; req.Headers["Accept-Language"] = "en-US,en;q=0.9";
         }
 
@@ -485,6 +487,15 @@ namespace RouterWatch
             });
         }
 
+        public string Host { get { return host; } }
+
+        /// A checked session as cookies, for the app's own window onto the router's website.
+        public Dictionary<string, string> SessionCookies() { return Guard(() => { NeedSession(); return new Dictionary<string, string>(jar); }); }
+        /// The person pressed Logout on that website: sign in again next time.
+        public void SignedOutThere() { lock (gate) signedIn = false; }
+        /// The harmless cookie some router scripts read (language). Never the session.
+        public string PlainCookie { get { lock (gate) { string v; return jar.TryGetValue("Cookie", out v) && !v.Contains("sid=") ? v : "body:Language:english:id=1"; } } }
+
         public class PageReply { public int Status; public string ContentType = "", Location = "", CacheControl = ""; public byte[] Body; }
         int lane;
 
@@ -513,7 +524,13 @@ namespace RouterWatch
                 {
                     resp.GetResponseStream().CopyTo(m);
                     var r = new PageReply { Status = (int)resp.StatusCode, ContentType = resp.ContentType ?? "", CacheControl = resp.Headers["Cache-Control"] ?? "", Location = resp.Headers["Location"] ?? "", Body = m.ToArray() };
-                    if (r.Location.StartsWith("http://" + host)) r.Location = r.Location.Substring(7 + host.Length);
+                    r.Location = Regex.Replace(r.Location, "^https?://" + Regex.Escape(host.Split(':')[0]) + @"(:\d+)?(?=/|$)", "");
+                    // Full addresses inside pages would lead out of the signed-in copy and to the router's sign-in page.
+                    if (r.Body.Length < 3000000 && Regex.IsMatch(r.ContentType + " " + target.Split('?')[0], @"html|javascript|css|\.(asp|js|css|html?)$", RegexOptions.IgnoreCase))
+                    {
+                        string raw = Latin.GetString(r.Body), full = "http://" + host;
+                        if (raw.Contains(full)) r.Body = Latin.GetBytes(Regex.Replace(raw, Regex.Escape(full) + @"(?![\d.:])", "http://" + viaHost));
+                    }
                     bool html = r.ContentType.Contains("html") || r.ContentType.Length == 0;
                     bool signedOut = r.Status == 403 || (html && r.Body.Length < 400000 && Encoding.UTF8.GetString(r.Body).ToLowerInvariant().Contains("txt_username"));
                     // Signs in again only for pages being opened. A form that was sent is never repeated.
