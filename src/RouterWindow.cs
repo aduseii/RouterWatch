@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
@@ -18,7 +19,7 @@ namespace RouterWatch
         readonly Label head = new Label(), note = new Label();
         readonly ActionButton go = new ActionButton("Open in browser", true);
         static Task<CoreWebView2Environment> env;
-        WebView2 view; bool started;
+        WebView2 view; bool started; DateTime passAt = DateTime.MinValue;
 
         public WebHost()
         {
@@ -50,6 +51,12 @@ namespace RouterWatch
                 c.Settings.IsPasswordAutosaveEnabled = false; c.Settings.AreDevToolsEnabled = false; c.Settings.IsStatusBarEnabled = false;
                 c.NavigationStarting += (s, e) => { if (!Mine(e.Uri)) { e.Cancel = true; Outside(e.Uri); } };
                 c.NewWindowRequested += (s, e) => { e.Handled = true; if (!Mine(e.Uri)) Outside(e.Uri); else if (PopUp != null) PopUp(e.Uri); else c.Navigate(e.Uri); };
+                // This window never needs a PIN. If its pass is gone or refused, it simply gets a new one.
+                c.WebResourceResponseReceived += (s, e) =>
+                {
+                    if (Address.Length > 0 || e.Response.StatusCode != 401 || !Local(e.Request.Uri) || (DateTime.UtcNow - passAt).TotalSeconds < 5) return;
+                    passAt = DateTime.UtcNow; BeginInvoke((Action)(() => { if (!IsDisposed) c.Navigate(Url()); }));
+                };
                 view = v; if (Prepare != null) { await Prepare(c); if (IsDisposed) return; }
                 c.Navigate(Address.Length > 0 ? "http://" + Address + "/index.asp" : Url()); v.Visible = true; v.BringToFront(); v.Focus();
             }
@@ -62,6 +69,10 @@ namespace RouterWatch
                 Outside(Url());
             }
         }
+#if TEST
+        public void Wipe() { view.CoreWebView2.CookieManager.DeleteAllCookies(); }
+        public Task<string> Ask(string js) { return view.CoreWebView2.ExecuteScriptAsync(js); }
+#endif
         bool Mine(string uri) { Uri u; return Local(uri) || (Address.Length > 0 && Uri.TryCreate(uri, UriKind.Absolute, out u) && u.Host == Address.Split(':')[0]); }
         public void Say(string title) { head.Text = title; }
         static bool Local(string uri) { Uri u; return uri == "about:blank" || (Uri.TryCreate(uri, UriKind.Absolute, out u) && u.Host == "127.0.0.1" && (u.Port == PhoneServer.PagePort || u.Port == PhoneServer.RouterPort)); }
@@ -82,7 +93,7 @@ namespace RouterWatch
             ClientSize = new Size(Theme.S(1180), Theme.S(780)); MinimumSize = new Size(Theme.S(640), Theme.S(480));
             web = new WebHost { Dock = DockStyle.Fill, Url = fallback, Address = router.Host, Prepare = Prepare }; Controls.Add(web);
             Shown += delegate { web.Say("Signing in..."); web.Open(); };
-            FormClosing += delegate { try { if (core != null) core.CookieManager.DeleteAllCookies(); } catch (Exception) { } };
+            FormClosing += delegate { ForgetSession(); };
         }
 
         async Task Prepare(CoreWebView2 c)
@@ -108,11 +119,19 @@ namespace RouterWatch
             };
         }
 
+        /// Only the router's cookies. The app's own window shares this cookie store and keeps its pass there.
+        readonly HashSet<string> given = new HashSet<string> { "Cookie", "CookieHttp" };
+        void ForgetSession()
+        {
+            try { if (core != null) foreach (string name in given) core.CookieManager.DeleteCookiesWithDomainAndPath(name, router.Host.Split(':')[0], "/"); } catch (Exception) { }
+        }
+
         async Task GiveSession()
         {
             var cookies = await Task.Run(() => router.SessionCookies());
             if (IsDisposed) return;
-            core.CookieManager.DeleteAllCookies();
+            ForgetSession();
+            given.UnionWith(cookies.Keys);
             foreach (var k in cookies) core.CookieManager.AddOrUpdateCookie(core.CookieManager.CreateCookie(k.Key, k.Value, router.Host.Split(':')[0], "/"));
         }
 

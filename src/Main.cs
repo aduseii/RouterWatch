@@ -93,6 +93,27 @@ namespace RouterWatch
             {
                 var form = new MainForm(args.Contains("--tray"));
                 IntPtr force = form.Handle;
+#if TEST
+                if (args.Contains("--pass-test"))
+                {
+                    // Opens and closes the router's window, then throws every cookie away: the app must never ask its own PC for a PIN.
+                    string locked = "document.getElementById('lock').hidden?'open':'asks for a PIN'"; int step = 0; RouterWindow w = null;
+                    var go = new System.Windows.Forms.Timer { Interval = 14000 };
+                    go.Tick += async delegate
+                    {
+                        try
+                        {
+                            step++;
+                            if (step == 1) { w = new RouterWindow(new HuaweiRouter(Environment.GetEnvironmentVariable("ROUTERWATCH_TEST_SITE"), "root", "right&pass+1"), () => "about:blank"); w.Show(); }
+                            else if (step == 2) w.Close();
+                            else if (step == 3) { Store.Log("After router settings: " + await form.TestPage.Ask(locked)); form.TestPage.Wipe(); }
+                            else if (step == 4) { go.Stop(); Store.Log("After losing its pass: " + await form.TestPage.Ask(locked)); form.Quit(); }
+                        }
+                        catch (Exception ex) { Store.Log("Start: " + ex); form.Quit(); }
+                    };
+                    go.Start();
+                }
+#endif
                 var t = new Thread(() =>
                 {
                     try
@@ -560,6 +581,9 @@ namespace RouterWatch
         }
         void Balloon(string head, string body) { if (store.Settings.Popups && tray.Visible) tray.ShowBalloonTip(8000, head, body.Length == 0 ? " " : body, ToolTipIcon.None); }
         public void Open() { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); }
+#if TEST
+        public WebHost TestPage { get { return page; } }
+#endif
         public void Quit()
         {
             exiting = true; server.Stop(); poll.Stop(); scanTimer.Stop(); store.Save(); tray.Visible = false;

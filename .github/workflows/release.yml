@@ -44,6 +44,17 @@ jobs:
           $text = if (Test-Path $log) { Get-Content $log -Raw } else { "nothing logged" }
           $text; Stop-Process $fake -Force
           if ($text -notmatch "Router home.*Frame content ok") { throw "The router's page did not load fully" }
+      - name: Never asks its own PC for a PIN
+        shell: pwsh
+        run: |
+          $log = "$env:APPDATA\RouterWatch\error.log"; Remove-Item $log -ErrorAction SilentlyContinue
+          $fake = Start-Process python "tests/fake_router.py 8097 pass.log" -PassThru; Start-Sleep 3
+          $env:ROUTERWATCH_TEST_SITE = "127.0.0.1:8097"
+          $p = Start-Process updates/new/RouterWatch.exe "--portable --pass-test" -PassThru
+          $p.WaitForExit(120000) | Out-Null
+          $text = if (Test-Path $log) { Get-Content $log -Raw } else { "nothing logged" }
+          $text; Stop-Process $fake -Force
+          if ($text -notmatch 'After router settings: "open"' -or $text -notmatch 'After losing its pass: "open"') { throw "It asked for a PIN" }
       - name: Shows the old bug, to prove the test catches it
         shell: pwsh
         run: |

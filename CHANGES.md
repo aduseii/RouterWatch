@@ -2,6 +2,9 @@
 
 The top section's text is what people see as "Update ready". Keep it to one or two plain sentences.
 
+## 3.2.1
+Fixed the PC app asking for a PIN after closing Router settings.
+
 ## 3.2.0
 Router settings now opens fully inside the app, already signed in, instead of showing blank pages. Fixed "Router Watch can't start" appearing right after an update.
 
