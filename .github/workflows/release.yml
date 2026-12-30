@@ -43,6 +43,7 @@ jobs:
           $p.WaitForExit(60000) | Out-Null
           $text = if (Test-Path $log) { Get-Content $log -Raw } else { "nothing logged" }
           $text; Stop-Process $fake -Force
+          if ($text -notmatch "Site check") { throw "The page check did not run" }
           if ($text -notmatch "Router home.*Frame content ok") { throw "The router's page did not load fully" }
       - name: Never asks its own PC for a PIN
         shell: pwsh

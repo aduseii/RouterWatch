@@ -99,7 +99,9 @@ namespace RouterWatch
         async Task Prepare(CoreWebView2 c)
         {
             core = c; c.Settings.UserAgent = HuaweiRouter.Agent;
+            await c.AddScriptToExecuteOnDocumentCreatedAsync(Listen);
             await GiveSession();
+            c.FrameNavigationCompleted += (s, e) => { if (!e.IsSuccess && logged++ < 40) Store.Log("Site: an inner page didn't open, " + e.WebErrorStatus); };
             c.NavigationStarting += (s, e) => { if (e.Uri.IndexOf("logout", StringComparison.OrdinalIgnoreCase) >= 0) leaving = true; };
             c.WebResourceResponseReceived += (s, e) =>
             {
@@ -110,7 +112,7 @@ namespace RouterWatch
                 try
                 {
                     string r = await c.ExecuteScriptAsync("document.getElementById('txt_Username')?1:0");
-                    if (r != "1") return;
+                    if (r != "1") { CheckLater(c); return; }
                     if (leaving) { router.SignedOutThere(); Close(); return; }                       // they pressed Logout
                     if (++renewed > 3) return;                                                      // then their own sign-in form stays
                     router.SignedOutThere(); await GiveSession(); if (!IsDisposed) c.Navigate("http://" + router.Host + "/index.asp");
@@ -124,6 +126,19 @@ namespace RouterWatch
         void ForgetSession()
         {
             try { if (core != null) foreach (string name in given) core.CookieManager.DeleteCookiesWithDomainAndPath(name, router.Host.Split(':')[0], "/"); } catch (Exception) { }
+        }
+
+        // Notes what goes wrong inside the router's pages, for the log: script errors and whether its inner pages are showing.
+        // Addresses, sizes and error texts only; never what a page says.
+        const string Listen = "addEventListener('error',function(e){try{var t=top;(t.__rw=t.__rw||[]).length<15&&t.__rw.push((e.message||('could not load '+(e.target&&(e.target.src||e.target.href)||''))).slice(0,140)+' @'+(e.filename||location.pathname).split('?')[0].split('/').pop()+':'+(e.lineno||0))}catch(x){}},true)";
+        const string Inspect = "JSON.stringify({v:document.readyState,cookie:document.cookie.split(';').map(function(c){return c.split('=')[0].trim()}),size:[innerWidth,innerHeight],errors:window.__rw||[],frames:[].slice.call(document.querySelectorAll('iframe,frame')).map(function(f){var o={id:f.id,src:(f.getAttribute('src')||'').split('?')[0],w:f.offsetWidth,h:f.offsetHeight,shown:getComputedStyle(f).visibility+' '+getComputedStyle(f).display};try{var d=f.contentDocument;o.at=d.location.pathname;o.state=d.readyState;o.letters=d.body?d.body.innerText.length:-1;o.tall=d.body?d.body.scrollHeight:-1}catch(x){o.blocked=1}return o})})";
+        bool checking;
+        async void CheckLater(CoreWebView2 c)
+        {
+            if (checking) return; checking = true;
+            try { await Task.Delay(9000); if (!IsDisposed) Store.Log("Site check " + Program.Version + ": " + await c.ExecuteScriptAsync(Inspect)); }
+            catch (Exception ex) { if (!IsDisposed) Store.Log("Site check: " + ex.Message); }
+            checking = false;
         }
 
         async Task GiveSession()
