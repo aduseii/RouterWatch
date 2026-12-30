@@ -19,14 +19,14 @@ namespace RouterWatch
         object PhoneState(bool pc);
         object PcAction(string action, Func<string, string> arg);
         string PhoneAction(string action, string mac, string name);
-        HuaweiRouter RouterForPhone();
+        object RouterAction(string action, Func<string, string> arg);
     }
 
-    /// Serves the phone page (PagePort) and the router's own site, already signed in (RouterPort).
+    /// Serves the app's page, to this PC's window and to phones.
     /// This PC's own window comes in with a one-time ticket. Phones can only reach it when phone access is on, and need the PIN.
     class PhoneServer
     {
-        public const int PagePort = 8765, RouterPort = 8766;
+        public const int PagePort = 8765;
         readonly IPhoneHost host;
         public string Pin = "", LanAddress = ""; string pass = "\n";       // never matches a cookie until a PIN is set
         readonly string pcPass = RandomHex(32);
@@ -78,7 +78,7 @@ namespace RouterWatch
         {
             try
             {
-                foreach (int port in new[] { PagePort, RouterPort })
+                foreach (int port in new[] { PagePort })
                 {
                     var l = new TcpListener(at, port); list.Add(l); l.Start(); Private(l.Server); int p = port;
                     new Thread(() => Accept(l, p)) { IsBackground = true }.Start();
@@ -150,14 +150,13 @@ namespace RouterWatch
             return r;
         }
 
-        const string Loose = "loose";      // router pages: some scripts there carry the wrong type, and strict browsers would refuse them
         static void Write(Stream s, int code, string type, byte[] body, params string[] extra)
         {
             var sb = new StringBuilder("HTTP/1.1 " + code + " " + (code == 200 ? "OK" : code == 302 ? "Found" : "Status") + "\r\n");
             if (type != null) sb.Append("Content-Type: " + type + "\r\n");
             sb.Append("Content-Length: " + body.Length + "\r\nConnection: close\r\n");
-            if (!extra.Contains(Loose)) sb.Append("X-Content-Type-Options: nosniff\r\n");
-            foreach (string e in extra.Where(x => x != Loose)) sb.Append(e.Replace("\r", "").Replace("\n", "") + "\r\n");
+            sb.Append("X-Content-Type-Options: nosniff\r\n");
+            foreach (string e in extra) sb.Append(e.Replace("\r", "").Replace("\n", "") + "\r\n");
             byte[] head = Encoding.ASCII.GetBytes(sb + "\r\n");
             s.Write(head, 0, head.Length); s.Write(body, 0, body.Length); s.Flush();
         }
@@ -206,10 +205,10 @@ namespace RouterWatch
             if (!HuaweiRouter.IsPrivateAddress(ip)) return;
             using (var s = c.GetStream())
             {
-                Request r = Read(s, port == RouterPort ? 32 << 20 : 65536);
+                Request r = Read(s, 65536);
                 if (r == null || !HostAllowed(r.H("Host"))) return;
                 r.Ip = ip; r.Own = ip == "127.0.0.1" && ((IPEndPoint)c.Client.LocalEndPoint).Address.Equals(IPAddress.Loopback);
-                if (port == RouterPort) RouterSite(s, r); else Page(s, r);
+                Page(s, r);
             }
         }
 
@@ -254,7 +253,11 @@ namespace RouterWatch
                 return;
             }
             if (!SignedIn(r)) { Json(s, 401, Msg("PIN needed")); return; }
-            if (r.Path == "/api/ticket") { Json(s, 200, new { port = RouterPort, ticket = NewTicket(IsPc(r)) }); return; }
+            if (r.Path == "/api/router")
+            {
+                object v; Func<string, string> exact = k => a.TryGetValue(k, out v) && v != null ? v.ToString() : "";      // a Wi-Fi password may start or end with a space
+                Json(s, 200, host.RouterAction(arg("action"), exact)); return;
+            }
             if (r.Path == "/api/pc") { if (IsPc(r)) Json(s, 200, host.PcAction(arg("action"), arg)); else Json(s, 403, Msg("This can only be changed on the PC.")); return; }
             if (r.Path == "/api/do")
             {
@@ -269,44 +272,6 @@ namespace RouterWatch
         {
             Write(s, code, "text/html; charset=utf-8", Encoding.UTF8.GetBytes("<!doctype html><meta name=viewport content='width=device-width'><title>Router settings</title>" +
                 "<body style='font:16px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;padding:24px;max-width:60ch'><p>" + WebUtility.HtmlEncode(text) + "</p>"), "Cache-Control: no-store");
-        }
-
-        /// The router's own website, passed through as it is. Whatever is changed there is the person's own tap.
-        void RouterSite(Stream s, Request r)
-        {
-            if (r.Path == "/router-watch-open")
-            {
-                if (UseTicket(r)) Write(s, 302, null, new byte[0], "Location: /index.asp", PassCookie(r.Own && r.Query.StartsWith("t=pc")), "Cache-Control: no-store");
-                else Notice(s, 403, "This link has expired. Go back to Router Watch and press Open router again.");
-                return;
-            }
-            if (!SignedIn(r)) { Notice(s, 401, "Open Router Watch on this phone first, then press Open router."); return; }
-            string origin = r.H("Origin");
-            if (r.Method != "GET" && origin.Length > 0 && origin != "null" && origin != "http://" + r.H("Host")) { Notice(s, 403, "Not allowed."); return; }
-            var router = host.RouterForPhone();
-            if (router == null) { Notice(s, 503, "Connect the router in Router Watch on the PC first."); return; }
-            try
-            {
-                var a = router.PassThrough(r.Method, r.Target, r.H("Host"), r.H("Referer"), r.H("Content-Type"), r.H("X-Requested-With"), r.Body);
-                var extra = new List<string> { Loose };
-                if (r.Path == "/index.asp") extra.Add("Set-Cookie: Cookie=" + router.PlainCookie + "; Path=/; SameSite=Strict");
-                if (a.Location.Length > 0) extra.Add("Location: " + a.Location);
-                if (a.CacheControl.Length > 0) extra.Add("Cache-Control: " + a.CacheControl);
-                Write(s, a.Status, a.ContentType.Length > 0 ? a.ContentType : TypeOf(r.Path), a.Body, extra.ToArray());
-            }
-            catch (RouterException ex) { Notice(s, 502, ex.Message); }
-            catch (WebException) { Notice(s, 502, "The router didn't answer. Wait a moment, then reload this page."); }
-        }
-
-        /// Some router pages arrive without a type; browsers would then show them as plain text.
-        static string TypeOf(string path)
-        {
-            switch (Path.GetExtension(path).ToLowerInvariant())
-            {
-                case ".js": return "application/javascript"; case ".css": return "text/css"; case ".png": return "image/png"; case ".gif": return "image/gif";
-                case ".jpg": case ".jpeg": return "image/jpeg"; case ".svg": return "image/svg+xml"; case ".ico": return "image/x-icon"; case ".json": return "application/json";
-                default: return "text/html; charset=utf-8";
-            }
         }
 
         /// This PC's address on the home network.

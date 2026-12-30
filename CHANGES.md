@@ -2,8 +2,8 @@
 
 The top section's text is what people see as "Update ready". Keep it to one or two plain sentences.
 
-## 3.2.2
-Router Watch now notes why a router page stays blank, so it can be fixed.
+## 4.0.0
+Router settings is now part of Router Watch, not the router's old website: change Wi-Fi names and passwords, turn Wi-Fi on or off, and block devices.
 
 ## 3.2.1
 Fixed the PC app asking for a PIN after closing Router settings.

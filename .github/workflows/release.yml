@@ -33,29 +33,18 @@ jobs:
       - name: Updates itself from 3.1.1, the version with the port bug
         shell: pwsh
         run: repo/test/update.ps1 updates/old updates/new fixed
-      - name: Router settings opens fully inside the app
+      - name: Router settings works inside the app, and the PC is never asked for a PIN
         shell: pwsh
         run: |
           $log = "$env:APPDATA\RouterWatch\error.log"; Remove-Item $log -ErrorAction SilentlyContinue
           $fake = Start-Process python "tests/fake_router.py 8098 site.log" -PassThru; Start-Sleep 3
           $env:ROUTERWATCH_TEST_SITE = "127.0.0.1:8098"
-          $p = Start-Process updates/new/RouterWatch.exe "--portable --site-test" -PassThru
-          $p.WaitForExit(60000) | Out-Null
-          $text = if (Test-Path $log) { Get-Content $log -Raw } else { "nothing logged" }
-          $text; Stop-Process $fake -Force
-          if ($text -notmatch "Site check") { throw "The page check did not run" }
-          if ($text -notmatch "Router home.*Frame content ok") { throw "The router's page did not load fully" }
-      - name: Never asks its own PC for a PIN
-        shell: pwsh
-        run: |
-          $log = "$env:APPDATA\RouterWatch\error.log"; Remove-Item $log -ErrorAction SilentlyContinue
-          $fake = Start-Process python "tests/fake_router.py 8097 pass.log" -PassThru; Start-Sleep 3
-          $env:ROUTERWATCH_TEST_SITE = "127.0.0.1:8097"
-          $p = Start-Process updates/new/RouterWatch.exe "--portable --pass-test" -PassThru
+          $p = Start-Process updates/new/RouterWatch.exe "--portable --screen-test" -PassThru
           $p.WaitForExit(120000) | Out-Null
           $text = if (Test-Path $log) { Get-Content $log -Raw } else { "nothing logged" }
           $text; Stop-Process $fake -Force
-          if ($text -notmatch 'After router settings: "open"' -or $text -notmatch 'After losing its pass: "open"') { throw "It asked for a PIN" }
+          if ($text -notmatch "Settings screen: .*Test Home 5G.*Blocked devices.*Fibre signal") { throw "Router settings did not show" }
+          if ($text -notmatch 'After losing its pass: "open"') { throw "It asked for a PIN" }
       - name: Shows the old bug, to prove the test catches it
         shell: pwsh
         run: |
@@ -87,7 +76,7 @@ jobs:
       - name: Test the router code
         run: |
           mkdir -p tests; N=.ref/build/.NETFramework/v4.7.2
-          mcs -noconfig -nostdlib -r:$N/mscorlib.dll -r:$N/System.dll -r:$N/System.Core.dll -out:tests/ct.exe test/ClientTest.cs src/HuaweiRouter.cs
+          mcs -noconfig -nostdlib -r:$N/mscorlib.dll -r:$N/System.dll -r:$N/System.Core.dll -out:tests/ct.exe test/ClientTest.cs src/HuaweiRouter.cs src/RouterSettings.cs
           cp test/fake_router.py tests/
           python3 test/fake_router.py 8099 /tmp/req.log & sleep 2
           mono tests/ct.exe 127.0.0.1:8099

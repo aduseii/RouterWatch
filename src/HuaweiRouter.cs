@@ -43,7 +43,7 @@ namespace RouterWatch
             return m.Groups[1].Value.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToArray();
         }
 
-        static List<List<string>> Instances(string name, string text)
+        public static List<List<string>> Instances(string name, string text)
         {
             var result = new List<List<string>>();
             string marker = "new " + name + "(";
@@ -138,10 +138,9 @@ namespace RouterWatch
 
     /// Reads status from a Huawei OptiXstar fibre router (HG8145X6-10 family).
     ///
-    /// READ-ONLY BY DESIGN: every request goes through Send(), which refuses any address
-    /// that is not in the list below. The list holds sign-in, sign-out, status pages and the
-    /// restart command. There is no address in it that can change a router setting.
-    class HuaweiRouter
+    /// Every request goes through Send(), which refuses any address that is not listed: the pages it reads (below),
+    /// the restart command, and the few changes in RouterSettings.cs, each made only when the person confirms it.
+    partial class HuaweiRouter
     {
         const string PToken = "/asp/GetRandCount.asp";
         const string PLogin = "/login.cgi";
@@ -162,7 +161,7 @@ namespace RouterWatch
         static readonly HashSet<string> Allowed = new HashSet<string>
         {
             PToken, PLogin, PLogout, PIndex, PPageToken, PDevices, PDhcp, PWan, PPppStats, PIpStats,
-            POptic, PDiagnose, PWifi, PInfo, PRestart
+            POptic, PDiagnose, PWifi, PInfo, PRestart, PWlan, PWlan2, PWlan5, PBlock, PBlockCable
         };
 
         readonly object gate = new object();
@@ -212,7 +211,7 @@ namespace RouterWatch
 
         string Send(string method, string path, Dictionary<string, string> form, bool ajax, out int status)
         {
-            if (!Allowed.Contains(path)) throw new InvalidOperationException("Blocked: this app only reads from the router.");
+            if (!Allowed.Contains(path) && !(method == "POST" && Changes.IsMatch(path))) throw new InvalidOperationException("Blocked: this app doesn't use that router address.");
             var req = (HttpWebRequest)WebRequest.Create("http://" + host + path);
             req.Method = method;
             req.Proxy = null;
@@ -259,8 +258,7 @@ namespace RouterWatch
             }
         }
 
-        static readonly Encoding Latin = Encoding.GetEncoding(28591);     // every byte survives the round trip
-        public const string Agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
+        const string Agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
         static void LikeBrowser(HttpWebRequest req)
         {
             req.UserAgent = Agent;
@@ -466,7 +464,7 @@ namespace RouterWatch
             {
                 string token;
                 try { token = PageToken(); }
-                catch (RouterException ex) { if (ex.Kind != RouterError.PageUnavailable) throw; throw new RouterException(RouterError.NotSupported, "This router doesn't allow a restart from the app. Use its own page."); }
+                catch (RouterException ex) { if (ex.Kind != RouterError.PageUnavailable) throw; throw new RouterException(RouterError.NotSupported, "This router doesn't allow a restart from the app."); }
                 int st = 0;
                 try { Send("POST", PRestart, new Dictionary<string, string> { { "x.X_HW_Token", token } }, false, out st); }
                 catch (WebException) { st = 200; }     // the router drops the connection as it goes down
@@ -475,73 +473,6 @@ namespace RouterWatch
                 if (st >= 400) throw new RouterException(RouterError.NotSupported, "The router refused to restart from the app (code " + st + ").");
                 return null;
             });
-        }
-
-        /// A checked, live session for the router's own web page, so it opens already signed in.
-        public string SessionCookie()
-        {
-            return Guard(() =>
-            {
-                NeedSession();
-                return jar.Values.FirstOrDefault(x => x.Contains("sid=")) ?? jar.Values.LastOrDefault() ?? "";
-            });
-        }
-
-        public string Host { get { return host; } }
-
-        /// A checked session as cookies, for the app's own window onto the router's website.
-        public Dictionary<string, string> SessionCookies() { return Guard(() => { NeedSession(); return new Dictionary<string, string>(jar); }); }
-        /// The person pressed Logout on that website: sign in again next time.
-        public void SignedOutThere() { lock (gate) signedIn = false; }
-        /// The harmless cookie some router scripts read (language). Never the session.
-        public string PlainCookie { get { lock (gate) { string v; return jar.TryGetValue("Cookie", out v) && !v.Contains("sid=") ? v : "body:Language:english:id=1"; } } }
-
-        public class PageReply { public int Status; public string ContentType = "", Location = "", CacheControl = ""; public byte[] Body; }
-        int lane;
-
-        /// Hands one browser request to the router with the app's session, for the router's own website on a phone.
-        /// This is the only path that is not read-only, and it only repeats what the person did on that website.
-        public PageReply PassThrough(string method, string target, string viaHost, string referer, string contentType, string requestedWith, byte[] body)
-        {
-            for (int attempt = 0; ; attempt++)
-            {
-                string session = cookie;
-                if (!signedIn || session == null) { SessionCookie(); session = cookie; }
-                var req = (HttpWebRequest)WebRequest.Create("http://" + host + target);
-                req.Method = method; req.Proxy = null; req.AllowAutoRedirect = false; req.Timeout = 20000; req.ReadWriteTimeout = 20000;
-                req.ServicePoint.ConnectionLimit = 1; req.ServicePoint.Expect100Continue = false;
-                req.ConnectionGroupName = "page" + (System.Threading.Interlocked.Increment(ref lane) & 3);   // a few pictures at once, without crowding the router
-                req.Referer = referer.StartsWith("http://" + viaHost + "/") ? "http://" + host + referer.Substring(7 + viaHost.Length) : "http://" + host + "/";
-                req.Headers["Origin"] = "http://" + host; req.Headers["Cookie"] = session; LikeBrowser(req);
-                if (requestedWith.Length > 0) req.Headers["X-Requested-With"] = requestedWith;
-                if (contentType.Length > 0) req.ContentType = contentType;
-                if (method != "GET" && method != "HEAD") { req.ContentLength = body.Length; if (body.Length > 0) using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length); }
-                HttpWebResponse resp;
-                try { resp = (HttpWebResponse)req.GetResponse(); }
-                catch (WebException ex) { resp = ex.Response as HttpWebResponse; if (resp == null) throw; }
-                using (resp)
-                using (var m = new MemoryStream())
-                {
-                    resp.GetResponseStream().CopyTo(m);
-                    var r = new PageReply { Status = (int)resp.StatusCode, ContentType = resp.ContentType ?? "", CacheControl = resp.Headers["Cache-Control"] ?? "", Location = resp.Headers["Location"] ?? "", Body = m.ToArray() };
-                    r.Location = Regex.Replace(r.Location, "^https?://" + Regex.Escape(host.Split(':')[0]) + @"(:\d+)?(?=/|$)", "");
-                    // Full addresses inside pages would lead out of the signed-in copy and to the router's sign-in page.
-                    if (r.Body.Length < 3000000 && Regex.IsMatch(r.ContentType + " " + target.Split('?')[0], @"html|javascript|css|\.(asp|js|css|html?)$", RegexOptions.IgnoreCase))
-                    {
-                        string raw = Latin.GetString(r.Body), full = "http://" + host;
-                        if (raw.Contains(full)) r.Body = Latin.GetBytes(Regex.Replace(raw, Regex.Escape(full) + @"(?![\d.:])", "http://" + viaHost));
-                    }
-                    bool html = r.ContentType.Contains("html") || r.ContentType.Length == 0;
-                    bool signedOut = r.Status == 403 || (html && r.Body.Length < 400000 && Encoding.UTF8.GetString(r.Body).ToLowerInvariant().Contains("txt_username"));
-                    // Signs in again only for pages being opened. A form that was sent is never repeated.
-                    if (signedOut && attempt == 0 && method == "GET" && (target.StartsWith("/index.asp") || target == "/"))
-                    {
-                        lock (gate) if (cookie == session) signedIn = false;
-                        continue;
-                    }
-                    return r;
-                }
-            }
         }
 
         /// Signs out so the router's own web page is free to use.

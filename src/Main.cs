@@ -76,15 +76,6 @@ namespace RouterWatch
             // Versions up to 3.1.1 start the new one in a way that hands it their open ports, which then stay taken.
             // Starting once more through Windows' shell hands over nothing, and this copy lets go of them as it closes.
             if (args.Contains("--updated") && Environment.OSVersion.Platform == PlatformID.Win32NT) { StartAgain("--replaced" + (args.Contains("--tray") ? " --tray" : "")); return; }
-#if TEST
-            if (args.Contains("--site-test"))
-            {
-                var w = new RouterWindow(new HuaweiRouter(Environment.GetEnvironmentVariable("ROUTERWATCH_TEST_SITE"), "root", "right&pass+1"), () => "about:blank");
-                var look = new System.Windows.Forms.Timer { Interval = 15000 };
-                look.Tick += async delegate { look.Stop(); string seen; try { seen = await w.Look(); } catch (Exception ex) { seen = ex.ToString(); } Store.Log("Seen: " + seen); w.Close(); };
-                look.Start(); Application.Run(w); return;
-            }
-#endif
             if (!TakeMutex(args.Contains("--updated") || args.Contains("--replaced"))) return;
             Updater.CleanUp();
             bool made;
@@ -94,25 +85,7 @@ namespace RouterWatch
                 var form = new MainForm(args.Contains("--tray"));
                 IntPtr force = form.Handle;
 #if TEST
-                if (args.Contains("--pass-test"))
-                {
-                    // Opens and closes the router's window, then throws every cookie away: the app must never ask its own PC for a PIN.
-                    string locked = "document.getElementById('lock').hidden?'open':'asks for a PIN'"; int step = 0; RouterWindow w = null;
-                    var go = new System.Windows.Forms.Timer { Interval = 14000 };
-                    go.Tick += async delegate
-                    {
-                        try
-                        {
-                            step++;
-                            if (step == 1) { w = new RouterWindow(new HuaweiRouter(Environment.GetEnvironmentVariable("ROUTERWATCH_TEST_SITE"), "root", "right&pass+1"), () => "about:blank"); w.Show(); }
-                            else if (step == 2) w.Close();
-                            else if (step == 3) { Store.Log("After router settings: " + await form.TestPage.Ask(locked)); form.TestPage.Wipe(); }
-                            else if (step == 4) { go.Stop(); Store.Log("After losing its pass: " + await form.TestPage.Ask(locked)); form.Quit(); }
-                        }
-                        catch (Exception ex) { Store.Log("Start: " + ex); form.Quit(); }
-                    };
-                    go.Start();
-                }
+                if (args.Contains("--screen-test")) form.ScreenTest();
 #endif
                 var t = new Thread(() =>
                 {
@@ -210,10 +183,10 @@ namespace RouterWatch
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 3000 }, scanTimer = new System.Windows.Forms.Timer();
         bool stuck;      // the page's ports are taken by something else
         readonly Updater updater = new Updater(); DateTime updateAt = DateTime.Now.AddSeconds(20); bool checking;
-        HuaweiRouter router; RouterStatus status; RouterWindow siteWindow; PhoneServer server;
+        HuaweiRouter router; RouterStatus status; PhoneServer server;
         bool polling, scanning, scanned, exiting, hinted, active;
         int tick, zeros; string message;
-        DateTime pauseUntil = DateTime.MinValue, restartUntil = DateTime.MinValue, hiddenAt = DateTime.Now, statusAt = DateTime.MinValue, phoneSeen = DateTime.MinValue, siteSeen = DateTime.MinValue, lastBytesAt;
+        DateTime pauseUntil = DateTime.MinValue, restartUntil = DateTime.MinValue, hiddenAt = DateTime.Now, statusAt = DateTime.MinValue, phoneSeen = DateTime.MinValue, lastBytesAt;
         ulong[] lastBytes; double down = -1, up = -1;
 
         public MainForm(bool startHidden)
@@ -241,7 +214,6 @@ namespace RouterWatch
             stuck = !server.Start();
             if (st.Phone) SetPhone(true, false);
             page.Url = () => "http://127.0.0.1:" + PhoneServer.PagePort + "/pc?t=" + server.NewTicket();
-            page.PopUp = OpenRouterSite;
             if (stuck) page.Fail("Getting ready", "Another program is using something Router Watch needs. It keeps trying and opens by itself. If this stays, right-click its icon near the clock, choose Exit, and open it again."); else if (!startHidden) page.Open();
             poll.Tick += delegate { if (stuck && server.Start()) { stuck = false; page.Recover(); if (Visible) page.Open(); } Poll(); Updates(); }; poll.Start();
             scanTimer.Interval = st.IntervalSec * 1000; scanTimer.Tick += delegate { Scan(); server.CheckAddress(); }; scanTimer.Start();
@@ -257,7 +229,6 @@ namespace RouterWatch
 
         bool Watching { get { return (Visible && WindowState != FormWindowState.Minimized) || (DateTime.UtcNow - phoneSeen).TotalSeconds < 20; } }
         /// While someone is on the router's own site, only reads that can't disturb a half-filled form are made.
-        bool SiteInUse { get { return siteWindow != null || (DateTime.UtcNow - siteSeen).TotalSeconds < 300; } }
 
         void Seen()
         {
@@ -268,7 +239,7 @@ namespace RouterWatch
         /// The router allows few sign-ins at a time, so the app signs out once nobody has looked for 5 minutes.
         void ReleaseSessionIfIdle()
         {
-            if (Watching || SiteInUse || router == null || (hiddenAt != DateTime.MaxValue && (DateTime.Now - hiddenAt).TotalMinutes < 5)) return;
+            if (Watching || changing || router == null || (hiddenAt != DateTime.MaxValue && (DateTime.Now - hiddenAt).TotalMinutes < 5)) return;
             active = false; var r = router; lastBytes = null; Task.Run(() => r.SignOut());
         }
 
@@ -279,8 +250,8 @@ namespace RouterWatch
             if (DateTime.Now < pauseUntil) return;
             polling = active = true;
             var r = router; bool full = tick++ % 5 == 0 || status == null;
-            RouterStatus known = SiteInUse ? status : null, st = null; ulong[] bytes = null; RouterException error = null;
-            try { await Task.Run(() => { if (full) st = r.ReadStatus(known); bytes = r.ReadCounters(); }); }
+            RouterStatus st = null; ulong[] bytes = null; RouterException error = null;
+            try { await Task.Run(() => { if (full) st = r.ReadStatus(); bytes = r.ReadCounters(); }); }
             catch (RouterException ex) { error = ex; }
             catch (Exception ex) { Store.Log("Poll: " + ex); error = new RouterException(RouterError.Busy, "The router's reply didn't make sense."); }
             polling = false;
@@ -297,7 +268,7 @@ namespace RouterWatch
         async void Updates()
         {
             if (checking || exiting) return;
-            if (updater.Ready && store.Settings.AutoUpdate && !Watching && !SiteInUse && DateTime.Now >= restartUntil) { InstallUpdate(); return; }
+            if (updater.Ready && store.Settings.AutoUpdate && !Watching && !changing && DateTime.Now >= restartUntil) { InstallUpdate(); return; }
             if (DateTime.Now < updateAt) return;
             checking = true; updateAt = DateTime.Now.AddHours(6);
             await Task.Run(() => updater.Check());
@@ -377,7 +348,65 @@ namespace RouterWatch
             });
         }
 
-        HuaweiRouter IPhoneHost.RouterForPhone() { return OnUi(() => { siteSeen = DateTime.UtcNow; active = true; return router; }); }
+        volatile bool changing;      // a router change is being made: no update or sign-out in the middle of it
+        static HashSet<string> OwnMacs()
+        {
+            return new HashSet<string>(System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Select(n => HuaweiRouter.NormalMac(n.GetPhysicalAddress().ToString())).Where(m => m.Length > 0));
+        }
+
+        /// Router settings on the page. Reading shows what the router has; everything else is one change the person confirmed.
+        object IPhoneHost.RouterAction(string action, Func<string, string> arg)
+        {
+            var r = OnUi(() => { active = true; return router; });
+            if (r == null) return new { error = "Connect the router first." };
+            try
+            {
+                if (action == "read")
+                {
+                    var x = r.ReadSettings();
+                    return OnUi<object>(() =>
+                    {
+                        var st = status; var facts = new List<string[]>(); Action<string, string> fact = (k, v) => { if (!string.IsNullOrEmpty(v)) facts.Add(new[] { k, v }); };
+                        if (st != null)
+                        {
+                            fact("Model", st.Model); fact("Software", st.Firmware); fact("Internet address", st.WanIp); if (st.WanConnected && st.WanUptime > 0) fact("Online for", Span(st.WanUptime));
+                            if (st.RxPower.HasValue) fact("Fibre signal", st.RxPower.Value.ToString("0.0", CultureInfo.InvariantCulture) + " dBm"); if (st.Cpu.HasValue) fact("Processor use", st.Cpu + "%"); if (st.Memory.HasValue) fact("Memory use", st.Memory + "%");
+                        }
+                        return new
+                        {
+                            networks = x.Networks.Select(w => new { id = w.Index, name = w.Name, password = w.Password, hidden = w.PasswordHidden, open = w.Open, band = w.Band, security = w.Security, on = w.On, problem = w.Problem }).ToArray(),
+                            wifi24 = x.Wifi24, wifi5 = x.Wifi5, blockKnown = x.BlockingKnown, blockOff = x.Blocked.Count > 0 && !x.BlockingOn, allowOnly = x.BlockingOn && !x.BlockList,
+                            blocked = x.Blocked.Select(b => { Device d; return new { mac = b.Mac, name = store.Devices.TryGetValue(b.Mac, out d) ? d.DisplayName : b.Name.Length > 0 ? b.Name : b.Mac }; }).ToArray(), facts = facts.ToArray()
+                        };
+                    });
+                }
+                changing = true;
+                switch (action)
+                {
+                    case "wifi":
+                    {
+                        string name = arg("name"), pass = arg("password"), bad = HuaweiRouter.CheckWifi(name, pass); int id;
+                        if (bad != null) return new { error = bad.Substring(bad.IndexOf(':') + 1), field = bad.Substring(0, bad.IndexOf(':')) };
+                        if (!int.TryParse(arg("id"), out id)) return new { error = "That Wi-Fi network is no longer there." };
+                        r.SetWifi(id, name, pass); break;
+                    }
+                    case "band": r.SetBand(arg("band") == "5", arg("on") == "True"); break;
+                    case "block":
+                    {
+                        string mac = HuaweiRouter.NormalMac(arg("mac"));
+                        if (OwnMacs().Contains(mac)) return new { error = "This is the PC Router Watch runs on. Blocking it would lock you out." };
+                        string name = OnUi(() => { Device d; return store.Devices.TryGetValue(mac, out d) ? d.DisplayName : ""; });
+                        r.Block(mac, name); break;
+                    }
+                    case "unblock": r.Unblock(HuaweiRouter.NormalMac(arg("mac"))); break;
+                    default: return new { error = "Not allowed." };
+                }
+                OnUi<object>(() => { tick = 0; pauseUntil = DateTime.MinValue; Poll(); return null; });
+                return new { ok = true };
+            }
+            catch (RouterException ex) { if (action != "read") Store.Log("Change " + action + ": " + ex.Message); return new { error = ex.Message }; }
+            finally { changing = false; }
+        }
 
         string IPhoneHost.PhoneAction(string action, string mac, string name)
         {
@@ -387,7 +416,6 @@ namespace RouterWatch
                 try { r.Restart(); } catch (RouterException ex) { return ex.Message; }
                 return OnUi<string>(() =>
                 {
-                    siteSeen = DateTime.MinValue; if (siteWindow != null) siteWindow.Close();
                     restartUntil = DateTime.Now.AddMinutes(6); pauseUntil = DateTime.Now.AddSeconds(25); lastBytes = null; tick = 0; message = RestartText; return null;
                 });
             }
@@ -435,7 +463,7 @@ namespace RouterWatch
                 case "forget":
                     return OnUi<object>(() =>
                     {
-                        var old = router; router = null; status = null; message = null; if (siteWindow != null) siteWindow.Close();
+                        var old = router; router = null; status = null; message = null;
                         if (old != null) Task.Run(() => old.SignOut());
                         s.RouterUser = s.RouterSecret = ""; store.Save(); return new { ok = true };
                     });
@@ -474,15 +502,6 @@ namespace RouterWatch
             if (fresh || p.Length != 2 || p[0].Length != 6) { p = new[] { PhoneServer.NewPin(), PhoneServer.RandomHex(32) }; s.PhoneSecret = Store.Protect(p[0] + ":" + p[1]); }
             server.SetPin(p[0], p[1]);
             bool ok = server.Lan(on); s.Phone = on; store.Save(); return ok;
-        }
-
-        void OpenRouterSite(string url)
-        {
-            if (siteWindow != null) { if (siteWindow.WindowState == FormWindowState.Minimized) siteWindow.WindowState = FormWindowState.Normal; siteWindow.Activate(); return; }
-            if (router == null) { Open(); return; }
-            siteWindow = new RouterWindow(router, () => "http://127.0.0.1:" + PhoneServer.RouterPort + "/router-watch-open?t=" + server.NewTicket());
-            siteWindow.FormClosed += delegate { siteWindow = null; siteSeen = DateTime.MinValue; };
-            siteWindow.Show();
         }
 
         // ------------------------------------------------------------ watching devices
@@ -574,7 +593,7 @@ namespace RouterWatch
         {
             var m = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
             Action<string, Action> add = (t, a) => { var i = m.Items.Add(t); i.ForeColor = Theme.Text; i.Click += delegate { a(); }; };
-            add("Open Router Watch", Open); add("Router settings", () => { if (router != null) OpenRouterSite(null); else Open(); }); m.Items.Add(new ToolStripSeparator()); add("Exit", Quit);
+            add("Open Router Watch", Open); m.Items.Add(new ToolStripSeparator()); add("Exit", Quit);
             tray.ContextMenuStrip = m; tray.Icon = Program.AppIcon; tray.Text = "Router Watch"; tray.Visible = true;
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Open(); };
             tray.BalloonTipClicked += delegate { Open(); };
@@ -582,12 +601,26 @@ namespace RouterWatch
         void Balloon(string head, string body) { if (store.Settings.Popups && tray.Visible) tray.ShowBalloonTip(8000, head, body.Length == 0 ? " " : body, ToolTipIcon.None); }
         public void Open() { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); }
 #if TEST
-        public WebHost TestPage { get { return page; } }
+        /// On real Windows: connects to the pretend router, opens Router settings, then loses its pass and must come back without a PIN.
+        public async void ScreenTest()
+        {
+            Func<string, Task> run = async js => { await page.Ask(js); };
+            try
+            {
+                await Task.Delay(14000);
+                await run("api.pc('connect',{host:'" + Environment.GetEnvironmentVariable("ROUTERWATCH_TEST_SITE") + "',user:'root',pass:'right&pass+1'}).then(load)"); await Task.Delay(9000);
+                await run("document.getElementById('site').click()"); await Task.Delay(9000);
+                Store.Log("Settings screen: " + await page.Ask("document.getElementById('sheet').innerText.replace(/\\s+/g,' ').slice(0,400)"));
+                page.Wipe(); await Task.Delay(9000);
+                Store.Log("After losing its pass: " + await page.Ask("document.getElementById('lock').hidden?'open':'asks for a PIN'"));
+            }
+            catch (Exception ex) { Store.Log("Start: " + ex); }
+            Quit();
+        }
 #endif
         public void Quit()
         {
             exiting = true; server.Stop(); poll.Stop(); scanTimer.Stop(); store.Save(); tray.Visible = false;
-            if (siteWindow != null) siteWindow.Close();
             var r = router; if (r != null) Task.Run(() => r.SignOut()).Wait(3000);
             Close(); Context.ExitThread();
         }

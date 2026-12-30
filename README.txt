@@ -9,7 +9,8 @@ Install
 
 What it does
 - Shows your connection, speed, fibre signal, Wi-Fi and every device on the network.
-- Router settings: opens the router's own site already signed in.
+- Router settings: change Wi-Fi names and passwords, turn Wi-Fi on or off, unblock devices, see details.
+- Block: choose a device on Wi-Fi, then Block from Wi-Fi.
 - Restart: asks first, then restarts the router.
 - Tells you, by Windows notification or Telegram, when a new device joins.
 
@@ -24,7 +25,7 @@ Updates
 - Settings > Check for updates looks straight away. You can also turn off Update by itself there.
 
 What it does not do
-- It never changes a router setting by itself. Anything changed on the router's own page is your own click or tap.
+- It never changes the router by itself. Every change is one you press and confirm.
 
 Your login
 - Encrypted by Windows for your account on this PC, and only ever sent to your router.
@@ -34,4 +35,4 @@ Files
 - Program: %LOCALAPPDATA%\RouterWatch     Your data: %APPDATA%\RouterWatch
 - If something goes wrong, error.log in the data folder says what.
 
-The router page is shown with Microsoft Edge WebView2 (see WebView2-LICENSE.txt).
+The app's window uses Microsoft Edge WebView2 (see WebView2-LICENSE.txt).
