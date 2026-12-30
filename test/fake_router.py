@@ -15,7 +15,7 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def out(self, body, code=200, cookie=None, ctype=None):
         b = ('\ufeff' + body).encode(); self.send_response(code); self.send_header('Content-Length', len(b))
-        if ctype: self.send_header('Content-Type', ctype)
+        self.send_header('Content-Type', ctype or 'text/html; charset=UTF-8')      # as the real HG8145X6-10 does
         if cookie: self.send_header('Set-Cookie', cookie)
         self.end_headers(); self.wfile.write(b)
     def go(self, m):
