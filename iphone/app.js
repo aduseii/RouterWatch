@@ -91,7 +91,7 @@ async function main() {
   }
   await closed;
   // Free the router's sign-in for other devices.
-  try { await view.loadHTML(PAGE, "http://" + s.host + "/"); await view.evaluateJavaScript("token().then(t=>ask('logout',{'x.X_HW_Token':t})).then(()=>completion(1),()=>completion(0))", true); } catch (e) {}
+  try { await view.loadHTML(PAGE, "http://" + s.host + "/"); await view.evaluateJavaScript("token().catch(()=>'').then(t=>ask('logout',{'x.X_HW_Token':t})).then(()=>completion(1),()=>completion(0))", true); } catch (e) {}
 }
 
 // Runs after the page is closed, so it never slows opening. A new version is saved over this file and used next time.

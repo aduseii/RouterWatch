@@ -27,7 +27,7 @@ with sync_playwright() as p:
     g.fill('[name=host]','127.0.0.1:8099');g.fill('[name=pass]','wrong');g.click('#sheet .main');g.wait_for_selector('text=did not accept');g.screenshot(path='/tmp/p/2.png')
     g.fill('[name=pass]','right&pass+1');g.click('#sheet .main');g.wait_for_selector('#sheet',state='hidden');g.wait_for_selector('#down:not(.sk)',timeout=15000);g.mouse.move(5,5);g.wait_for_timeout(500);g.screenshot(path='/tmp/p/3.png')
     ok('status shown',g.inner_text('#net')=='Connected' and g.inner_text('#fibre')=='Good' and g.inner_text('#model')=='HG8145X6-10' and g.inner_text('#count')=='5')
-    g.click('.item >> text=fire-tv');g.fill('[name=name]','Bedroom Fire TV');g.click('#watch');g.wait_for_timeout(300);g.screenshot(path='/tmp/p/4.png');g.click('#sheet .main');g.wait_for_selector('.item >> text=Bedroom Fire TV');ok('rename',True)
+    g.click('.item >> text=Fire tv');g.fill('[name=name]','Bedroom Fire TV');g.click('#watch');g.wait_for_timeout(300);g.screenshot(path='/tmp/p/4.png');g.click('#sheet .main');g.wait_for_selector('.item >> text=Bedroom Fire TV');ok('rename',True)
     d=json.load(open('/tmp/rwhome/.config/RouterWatch/data.json'));ok('saved, password encrypted',any(x['name']=='Bedroom Fire TV' and x['watch'] for x in d['devices']) and 'right' not in d['settings']['routerSecret'])
     g.fill('#q','zzz');g.wait_for_selector('text=No devices match');g.click('#clear');ok('search',g.locator('.item').count()==5)
     with g.context.expect_page() as w:g.click('#site')

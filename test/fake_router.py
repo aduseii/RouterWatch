@@ -1,3 +1,4 @@
+import os
 """Pretend HG8145X6-10 (GNMTNNCE) for testing. Logs every request; flags anything outside the read-only list."""
 import base64, json, random, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,12 +38,13 @@ class H(BaseHTTPRequestHandler):
         if path == '/index.asp': return self.out("<html><title>HG8145X6-10</title><script>var ProductName = 'HG8145X6\\x2d10';</script><h1>Router home</h1><a href='/html/wifi.asp'>Wi-Fi</a></html>")
         if path == '/html/wifi.asp': return self.out('<html><h1>Wi-Fi page</h1>referer=%s</html>' % self.headers.get('Referer'))
         if path == '/html/wifi/set.cgi': return self.out('<html>saved %s origin=%s</html>' % (body, self.headers.get('Origin')))
+        if path.endswith('GetRandToken.asp') and os.environ.get('NOTOKEN'): return self.out('Forbidden',403)
         if path.endswith('GetRandToken.asp'): S['tok'] = '%064x' % random.getrandbits(256); return self.out(S['tok'])
         if 'x.X_HW_Token' in q and q['x.X_HW_Token'] != S['tok']: return self.out('bad token', 403)
         if path == '/logout.cgi': S['sid'] = None; return self.out('<html>bye</html>')
         I = 'InternetGatewayDevice.'
         if path.endswith('GetLanUserDevInfo.asp'):
-            r = [rec('USERDevice', I+'LANDevice.1.X_HW_UserDev.%d' % i, ip, mac, port, 'DHCP', '', st, 'WIFI', '1:5', host, '1','1','0', alias,'0','1','0','0') for i,(ip,mac,port,st,host,alias) in enumerate(DEV,1)]
+            r = [rec('USERDevice', I+'LANDevice.1.X_HW_UserDev.%d' % i, ip, mac, port, 'DHCP', 'android-dhcp-14' if mac.startswith(('02','da')) else 'MSFT 5.0' if mac.startswith('3c') else '', st, 'WIFI', '1:5', host, '1','1','0', alias,'0','1','0','0') for i,(ip,mac,port,st,host,alias) in enumerate(DEV,1)]
             return self.out('function USERDevice(Domain,IpAddr,MacAddr,Port,IpType,DevType,DevStatus,PortType,Time,HostName,IPv4Enabled,IPv6Enabled,DeviceType,UserDevAlias,UserSpecifiedDeviceType,LeaseTimeRemaining,TrafficSendRate,TrafficRecvRate) { this.Domain = Domain; }\nvar UserDevList = new Array(%s,null);' % ','.join(r))
         if path.endswith('GetLanUserDhcpInfo.asp'): return self.out('<html>404</html>', 404)
         if path.endswith('getwanlist.asp'):

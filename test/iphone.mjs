@@ -19,7 +19,7 @@ const st=async()=>JSON.parse(await get('/test/state')),ok=(n,v)=>console.log((v?
 answers=[['127.0.0.1:8099',null,'wrong'],[null,null,'right&pass+1']];let p=run();await sleep(9000);let s=await st();
 ok('wrong password sent once, then asked again',s.bad===1&&s.logins===1);ok('login saved',JSON.parse(chain['router-watch']).pass==='right&pass+1');
 await page.screenshot({path:'/tmp/ph1.png',fullPage:true});console.log('      '+(await page.innerText('#live')).replace(/\n+/g,' | '));console.log('      '+(await page.textContent('#list')).replace(/\n+/g,' | '));
-await page.click('[role=tab] >> nth=1');await page.click('.item >> text=fire-tv');await page.fill('[name=name]','Bedroom Fire TV');await page.click('#sheet .main');await sleep(1500);ok('name kept on phone',chain['router-watch'].includes('Bedroom Fire TV'));
+await page.click('[role=tab] >> nth=1');await page.click('.item >> text=Fire tv');await page.fill('[name=name]','Bedroom Fire TV');await page.click('#sheet .main');await sleep(1500);ok('name kept on phone',chain['router-watch'].includes('Bedroom Fire TV'));
 await get('/test/expire');await sleep(34000);ok('signs in again by itself',(await page.innerText('#live')).includes('Connected')&&(await st()).logins===2);ok('name still there',(await page.textContent('#list')).includes('Bedroom Fire TV'));
 await page.click('[role=tab] >> nth=0');await page.click('#site');await page.waitForSelector('text=Router home');ok('router site opens signed in',true);dismiss();await p;ok('signed out on close',(await st()).sid===null);
 answers=[];p=run();await sleep(6000);ok('second opening asks nothing',log.length===2&&(await page.textContent('#list')).includes('Bedroom Fire TV'));

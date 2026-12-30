@@ -18,7 +18,7 @@ namespace RouterWatch
 {
     class Device
     {
-        public string Mac = "", Ip = "", Name = "", HostName = "", Brand = "", Port = "";
+        public string Mac = "", Ip = "", Name = "", HostName = "", Brand = "", Port = "", Model = "", Told = "", System = "";      // Told: the maker the device itself names
         public DateTime? FirstSeen, LastSeen;
         public bool Known, Watch, Online;
 
@@ -27,19 +27,17 @@ namespace RouterWatch
             get
             {
                 if (Name.Length > 0) return Name;
-                if (HostName.Length > 0) return HostName;
-                if (Brand.Length > 0 && Brand != "Unknown" && Brand != "Private address") return Brand + " device";
-                return "Unnamed device";
+                if (!Guess.Empty(HostName)) return Guess.Pretty(HostName);
+                if (Model.Length > 0) return Model;
+                string b = Maker;
+                if (b.Length > 0) return b + (b == "Amazon" || !Phone ? " device" : " phone");
+                return System == "Windows" ? "Windows PC" : System.Length > 0 ? (Phone ? "Android phone" : "Android device") : Phone ? "Phone or tablet" : "Unnamed device";
             }
         }
-        public string BrandText
-        {
-            get
-            {
-                if (Brand == "Private address") return "Hidden by the phone";
-                return Brand.Length == 0 || Brand == "Unknown" ? "Unknown" : Brand;
-            }
-        }
+        /// Phones make up their hardware address, so the maker comes from what they say instead.
+        string Maker { get { string g = Guess.Maker(HostName, Model, Told); return g.Length > 0 ? g : Told.Length > 0 ? Told : Brand == "Unknown" || Brand == "Private address" ? "" : Brand; } }
+        public bool Phone { get { return Brand == "Private address"; } }
+        public string BrandText { get { string b = Maker; return b.Length > 0 ? b : Phone ? "Hidden by the phone" : "Unknown"; } }
     }
 
     class Settings
@@ -119,7 +117,7 @@ namespace RouterWatch
                     var dev = new Device
                     {
                         Mac = Str(d, "mac"), Ip = Str(d, "ip"), Name = Str(d, "name"), HostName = Str(d, "hostname"), Brand = Str(d, "vendor"),
-                        Port = Str(d, "port"), FirstSeen = Date(d, "firstSeen"), LastSeen = Date(d, "lastSeen"),
+                        Port = Str(d, "port"), Model = Str(d, "model"), Told = Str(d, "maker"), System = Str(d, "system"), FirstSeen = Date(d, "firstSeen"), LastSeen = Date(d, "lastSeen"),
                         Known = Bool(d, "known", false), Watch = Bool(d, "watch", false), Online = Bool(d, "online", false)
                     };
                     Devices[dev.Mac] = dev;
@@ -141,7 +139,7 @@ namespace RouterWatch
                         { "phone", Settings.Phone }, { "phoneSecret", Settings.PhoneSecret } } },
                     { "baselineDone", BaselineDone },
                     { "devices", Devices.Values.Select(d => new Dictionary<string, object> {
-                        { "mac", d.Mac }, { "ip", d.Ip }, { "name", d.Name }, { "hostname", d.HostName }, { "vendor", d.Brand }, { "port", d.Port },
+                        { "mac", d.Mac }, { "ip", d.Ip }, { "name", d.Name }, { "hostname", d.HostName }, { "vendor", d.Brand }, { "port", d.Port }, { "model", d.Model }, { "maker", d.Told }, { "system", d.System },
                         { "firstSeen", f(d.FirstSeen) }, { "lastSeen", f(d.LastSeen) }, { "known", d.Known }, { "watch", d.Watch }, { "online", d.Online } }).ToArray() }
                 };
                 string tmp = file + ".tmp";
@@ -171,7 +169,7 @@ namespace RouterWatch
 
     class Found
     {
-        public string Mac, Ip = "", HostName = "", Port = "", Brand = "";
+        public string Mac, Ip = "", HostName = "", Port = "", Brand = "", Model = "", Maker = "", System = "";
         public bool Online, IsSelf, IsRouter;
     }
 
@@ -207,7 +205,7 @@ namespace RouterWatch
             return false;
         }
 
-        public static List<Found> Scan(HashSet<string> haveName)
+        public static List<Found> Scan(HashSet<string> asked)
         {
             string selfIp; NetworkInterface nic; IPAddress gateway;
             if (!Local(out selfIp, out nic, out gateway)) throw new InvalidOperationException("This PC is not connected to a network.");
@@ -237,7 +235,7 @@ namespace RouterWatch
             string self = HuaweiRouter.NormalMac(nic.GetPhysicalAddress().ToString());
             if (self.Length > 0) found[self] = new Found { Mac = self, Ip = selfIp, Online = true, IsSelf = true, HostName = Environment.MachineName };
 
-            var dns = found.Values.Where(f => f.Online && !f.IsSelf && !haveName.Contains(f.Mac)).Take(40)
+            var dns = found.Values.Where(f => f.Online && !f.IsSelf && !asked.Contains(f.Mac)).Take(40)
                 .Select(f => new { f, t = Dns.GetHostEntryAsync(f.Ip) }).ToList();
             try { Task.WaitAll(dns.Select(x => (Task)x.t).ToArray(), 2500); } catch (AggregateException) { }
             foreach (var x in dns)
@@ -245,6 +243,12 @@ namespace RouterWatch
                 IPAddress junk;
                 if (x.t.Status == TaskStatus.RanToCompletion && !string.IsNullOrEmpty(x.t.Result.HostName) && !IPAddress.TryParse(x.t.Result.HostName, out junk))
                     x.f.HostName = x.t.Result.HostName.Split('.')[0];
+            }
+            var quiet = found.Values.Where(f => f.Online && !f.IsSelf && !f.IsRouter && !asked.Contains(f.Mac)).Take(60).ToList();
+            if (quiet.Count > 0)
+            {
+                var clues = Names.Find(selfIp, quiet.Select(f => f.Ip).Distinct().ToList());
+                foreach (var f in quiet) { var c = clues[f.Ip]; lock (c) { if (c.Name.Length > 0) f.HostName = c.Name; f.Model = c.Model; f.Maker = c.Maker; f.System = c.System; } }
             }
             return found.Values.ToList();
         }

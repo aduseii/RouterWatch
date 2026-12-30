@@ -256,7 +256,7 @@ namespace RouterWatch
             if (bytes != null) Speed(bytes);
             if (st == null) return;
             status = st; statusAt = DateTime.Now;
-            if (st.Devices != null) Apply(st.Devices.Select(d => new Found { Mac = d.Mac, Ip = d.Ip, HostName = d.Name, Port = d.Port, Online = d.Online }).ToList(), true);
+            if (st.Devices != null) Apply(st.Devices.Select(d => new Found { Mac = d.Mac, Ip = d.Ip, HostName = d.Name, Port = d.Port, System = Guess.System(d.System), Online = d.Online }).ToList(), true);
         }
 
         /// Looks for a new version every 6 hours. It goes in by itself while nobody is using the app; otherwise the page offers it.
@@ -336,7 +336,7 @@ namespace RouterWatch
                     update = pc && updater.Ready ? new { version = updater.Version, notes = updater.Notes } : null,
                     devices = store.Devices.Values.OrderBy(d => d.DisplayName, StringComparer.CurrentCultureIgnoreCase).Select(d => new
                     {
-                        mac = d.Mac, name = d.DisplayName, ip = d.Ip, port = d.Port, brand = d.BrandText, online = d.Online, known = d.Known, watch = d.Watch, hidden = d.Brand == "Private address",
+                        mac = d.Mac, name = d.DisplayName, ip = d.Ip, port = d.Port, brand = d.BrandText, model = d.Model, system = d.System, online = d.Online, known = d.Known, watch = d.Watch, hidden = d.Phone,
                         seen = d.LastSeen.HasValue ? "Last seen " + Ago(d.LastSeen.Value) : "Not seen lately"
                     }).ToArray()
                 };
@@ -386,8 +386,10 @@ namespace RouterWatch
                     if (u.Length == 0) return new { error = "Enter the username.", field = "user" };
                     if (p.Length == 0) return new { error = "Enter the password.", field = "pass" };
                     var r = new HuaweiRouter(h, u, p); RouterStatus first;
+                    var steps = new List<string>(); r.Trace = x => { lock (steps) if (steps.Count < 60) steps.Add("  " + x); };
                     try { first = r.ReadStatus(); }
-                    catch (RouterException ex) { return new { error = ex.Message, field = ex.Kind == RouterError.Unreachable ? "host" : "pass" }; }
+                    catch (RouterException ex) { Store.Log("Connect: " + ex.Message + "\r\n" + string.Join("\r\n", steps)); return new { error = ex.Message, field = ex.Kind == RouterError.Unreachable ? "host" : "pass" }; }
+                    Store.Log("Connected\r\n" + string.Join("\r\n", steps)); r.Trace = delegate { };
                     return OnUi<object>(() =>
                     {
                         var old = router; router = r; if (old != null) Task.Run(() => old.SignOut());
@@ -450,18 +452,20 @@ namespace RouterWatch
 
         // ------------------------------------------------------------ watching devices
 
+        readonly Dictionary<string, DateTime> askedAt = new Dictionary<string, DateTime>();
         async void Scan()
         {
             if (scanning) return;
             scanning = true;
-            var named = new HashSet<string>(store.Devices.Values.Where(d => d.HostName.Length > 0).Select(d => d.Mac));
+            // Devices with a name are asked again every 6 hours, the rest every 10 minutes: a phone only answers while it is awake.
+            var asked = new HashSet<string>(store.Devices.Values.Where(d => { DateTime t; return askedAt.TryGetValue(d.Mac, out t) && DateTime.Now < t.AddMinutes(Guess.Empty(d.HostName) ? 10 : 360); }).Select(d => d.Mac));
             var needBrand = store.Devices.Values.Where(d => d.Brand.Length == 0).Select(d => d.Mac).Take(4).ToList();
             List<Found> found = null; var brands = new Dictionary<string, string>();
             try
             {
                 await Task.Run(() =>
                 {
-                    found = Scanner.Scan(named);
+                    found = Scanner.Scan(asked);
                     foreach (string mac in needBrand)
                     {
                         if (Scanner.IsPrivateMac(mac)) { brands[mac] = "Private address"; continue; }
@@ -473,7 +477,7 @@ namespace RouterWatch
             scanning = false; scanned = true;
             if (IsDisposed) return;
             foreach (var b in brands) { Device d; if (b.Value.Length > 0 && store.Devices.TryGetValue(b.Key, out d)) d.Brand = b.Value; }
-            if (found != null) Apply(found, false); 
+            if (found != null) { foreach (var f in found.Where(x => x.Online && !asked.Contains(x.Mac))) askedAt[f.Mac] = DateTime.Now; Apply(found, false); }
         }
 
         void Apply(List<Found> found, bool fromRouter)
@@ -493,7 +497,8 @@ namespace RouterWatch
                 }
                 if (f.Ip.Length > 0) d.Ip = f.Ip;
                 if (f.Port.Length > 0) d.Port = f.Port;
-                if (f.HostName.Length > 0 && (fromRouter || d.HostName.Length == 0)) d.HostName = f.HostName;
+                if (!Guess.Empty(f.HostName) && (fromRouter || Guess.Empty(d.HostName))) d.HostName = f.HostName;
+                if (f.Model.Length > 0) d.Model = f.Model; if (f.Maker.Length > 0) d.Told = f.Maker; if (f.System.Length > 0) d.System = f.System;
                 if (f.Online)
                 {
                     if (!d.Online && d.Watch && !fresh.Contains(d)) back.Add(d);

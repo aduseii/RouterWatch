@@ -2,6 +2,9 @@
 
 The top section's text is what people see as "Update ready". Keep it to one or two plain sentences.
 
+## 3.1.0
+Phones and other devices now show their own name and brand when they share them. Connecting no longer stops with "The router is busy" when one router page refuses to answer.
+
 ## 3.0.1
 Fixed Router Watch not opening on Windows.
 

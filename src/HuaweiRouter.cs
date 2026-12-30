@@ -119,7 +119,7 @@ namespace RouterWatch
 
     class RouterDevice
     {
-        public string Mac = "", Ip = "", Name = "", Port = "";
+        public string Mac = "", Ip = "", Name = "", Port = "", System = "";
         public bool Online;
     }
 
@@ -208,6 +208,7 @@ namespace RouterWatch
             req.Referer = "http://" + host + "/";
             req.Headers["Origin"] = "http://" + host;
             req.Headers["Cookie"] = cookie ?? "Cookie=body:Language:english:id=-1";
+            LikeBrowser(req);
             if (ajax) req.Headers["X-Requested-With"] = "XMLHttpRequest";
             if (method == "POST")
             {
@@ -231,19 +232,37 @@ namespace RouterWatch
                 string set = resp.Headers["Set-Cookie"];
                 if (!string.IsNullOrEmpty(set))
                 {
-                    var m = Regex.Match(set, @"Cookie=([^;,\s]+)");
-                    if (m.Success) cookie = "Cookie=" + m.Groups[1].Value;
+                    var all = Regex.Matches(set, @"Cookie=([^;,\s]+)").Cast<Match>().Select(x => x.Groups[1].Value).ToList();
+                    string best = all.LastOrDefault(x => x.Contains("sid=")) ?? all.LastOrDefault();
+                    if (best != null && (best.Contains("sid=") || cookie == null || !cookie.Contains("sid="))) cookie = "Cookie=" + best;
                 }
                 using (var r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                    return r.ReadToEnd().Trim('\uFEFF', ' ', '\r', '\n', '\t');
+                {
+                    string text = r.ReadToEnd().Trim('\uFEFF', ' ', '\r', '\n', '\t');
+                    Trace(method + " " + path.Split('?')[0] + ": " + status + ", " + text.Length + " letters, " + Kind(text) + (string.IsNullOrEmpty(set) ? "" : ", cookie set" + (set.Contains("sid=") ? " (session)" : "")));
+                    return text;
+                }
             }
         }
+
+        static void LikeBrowser(HttpWebRequest req)
+        {
+            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
+            req.Accept = "*/*"; req.Headers["Accept-Language"] = "en-US,en;q=0.9";
+        }
+
+        /// One line per step for the log: address, code, size and kind of answer. Never a password, token, cookie or page text.
+        public Action<string> Trace = delegate { };
+        static string Kind(string t) { return t.Length == 0 ? "empty" : LooksLikeLogin(t) ? "sign-in page" : t.Contains("<") ? "page" : t.StartsWith("var ") || t.StartsWith("function") ? "data" : "short text"; }
 
         static bool LooksLikeLogin(string t)
         {
             string l = t.ToLowerInvariant();
             return l.Contains("login.cgi") || l.Contains("login.html") || l.Contains("txt_username") || l.Contains("loginform");
         }
+
+        /// For the main page: it may link to the sign-in page while signed in, so only the form itself counts.
+        static bool HasForm(string t) { return t.IndexOf("txt_username", StringComparison.OrdinalIgnoreCase) >= 0; }
 
         void SignIn()
         {
@@ -255,7 +274,7 @@ namespace RouterWatch
             string token = Send("POST", PToken, null, true, out st);
             if (st == 404) throw new RouterException(RouterError.NotSupported, "This router uses a sign-in page the app does not know.");
             if (st != 200 || token.Length == 0 || token.Contains("<"))
-                throw new RouterException(RouterError.Busy, "The router is busy. Wait a minute, then try again.");
+                throw new RouterException(RouterError.Busy, "The router wouldn't start a sign-in (code " + st + "). Wait a minute, then try again.");
             string reply = Send("POST", PLogin, new Dictionary<string, string>
             {
                 { "UserName", user },
@@ -272,7 +291,7 @@ namespace RouterWatch
             signedIn = true;
             sessionProof = DateTime.UtcNow;
             string index = Send("GET", PIndex, null, false, out st);
-            if (st == 200) { string m = HuaweiJs.Var("ProductName", index); if (m.Length > 0) Model = m; }
+            if (st == 200 && !HasForm(index)) { string m = HuaweiJs.Var("ProductName", index); if (m.Length > 0) Model = m; }
         }
 
         /// Reads one status page, signing in again once if the session has run out.
@@ -300,6 +319,8 @@ namespace RouterWatch
             }
         }
 
+        /// Some pages want a one-time code. Most firmware hands it out at PPageToken; some only print it in the main page.
+        /// If neither gives one, that page is skipped: the session itself may be perfectly fine.
         string PageToken()
         {
             for (int attempt = 0; ; attempt++)
@@ -307,10 +328,32 @@ namespace RouterWatch
                 SignIn();
                 int st;
                 string t = Send("POST", PPageToken, null, true, out st);
-                if (st == 200 && t.Length > 0 && !t.Contains("<")) return t;
+                if (st == 200 && t.Length > 0 && !t.Contains("<")) { sessionProof = DateTime.UtcNow; return t; }
+                string index = Send("GET", PIndex, null, false, out st);
+                bool live = st == 200 && !HasForm(index);
+                if (live)
+                {
+                    sessionProof = DateTime.UtcNow;
+                    var m = Regex.Match(index, @"<input[^>]*(?:hwonttoken|onttoken)[^>]*>", RegexOptions.IgnoreCase);
+                    var v = Regex.Match(m.Value, @"value\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase);
+                    if (v.Success) return v.Groups[1].Value;
+                }
+                if (live || attempt > 0) throw new RouterException(RouterError.PageUnavailable, PPageToken);
                 signedIn = false;
-                if (attempt > 0) throw new RouterException(RouterError.Busy, "The router is busy. Wait a minute, then try again.");
             }
+        }
+
+        /// True when the router still accepts this session. Signs in again once if it has run out.
+        void NeedSession()
+        {
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                SignIn();
+                int st; string index = Send("GET", PIndex, null, false, out st);
+                if (st == 200 && !HasForm(index)) { sessionProof = DateTime.UtcNow; return; }
+                signedIn = false;
+            }
+            throw new RouterException(RouterError.Busy, "The router signed the app straight out again. Close its web page in other browsers, wait a minute, then try again.");
         }
 
         string TryRead(string method, string path, bool withToken = false)
@@ -360,6 +403,7 @@ namespace RouterWatch
                 string info = TryRead("GET", PInfo);
                 if (info != null) ParseInfo(info, s);
                 if (s.Model.Length == 0) s.Model = Model;
+                if (dev == null && wan == null && wifi == null && diag == null) NeedSession();
                 if (dev == null && wan == null && wifi == null && diag == null)
                     throw new RouterException(RouterError.NotSupported, "Signed in, but this router did not share its status pages.");
                 return s;
@@ -404,7 +448,9 @@ namespace RouterWatch
         {
             Guard<object>(() =>
             {
-                string token = PageToken();
+                string token;
+                try { token = PageToken(); }
+                catch (RouterException ex) { if (ex.Kind != RouterError.PageUnavailable) throw; throw new RouterException(RouterError.NotSupported, "This router doesn't allow a restart from the app. Use its own page."); }
                 int st = 0;
                 try { Send("POST", PRestart, new Dictionary<string, string> { { "x.X_HW_Token", token } }, false, out st); }
                 catch (WebException) { st = 200; }     // the router drops the connection as it goes down
@@ -420,8 +466,7 @@ namespace RouterWatch
         {
             return Guard(() =>
             {
-                PageToken();
-                if (cookie == null) throw new RouterException(RouterError.Busy, "The router is busy. Wait a minute, then try again.");
+                NeedSession();
                 return cookie.Substring("Cookie=".Length);
             });
         }
@@ -442,7 +487,7 @@ namespace RouterWatch
                 req.ServicePoint.ConnectionLimit = 1; req.ServicePoint.Expect100Continue = false;
                 req.ConnectionGroupName = "page" + (System.Threading.Interlocked.Increment(ref lane) & 3);   // a few pictures at once, without crowding the router
                 req.Referer = referer.StartsWith("http://" + viaHost + "/") ? "http://" + host + referer.Substring(7 + viaHost.Length) : "http://" + host + "/";
-                req.Headers["Origin"] = "http://" + host; req.Headers["Cookie"] = session;
+                req.Headers["Origin"] = "http://" + host; req.Headers["Cookie"] = session; LikeBrowser(req);
                 if (requestedWith.Length > 0) req.Headers["X-Requested-With"] = requestedWith;
                 if (contentType.Length > 0) req.ContentType = contentType;
                 if (method != "GET" && method != "HEAD") { req.ContentLength = body.Length; if (body.Length > 0) using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length); }
@@ -478,8 +523,8 @@ namespace RouterWatch
                 {
                     int st;
                     string t = Send("POST", PPageToken, null, true, out st);
-                    if (st == 200 && !t.Contains("<"))
-                        Send("POST", PLogout, new Dictionary<string, string> { { "x.X_HW_Token", t } }, false, out st);
+                    bool code = st == 200 && !t.Contains("<");
+                    Send("POST", PLogout, new Dictionary<string, string> { { "x.X_HW_Token", code ? t : "" } }, false, out st);
                 }
                 catch (WebException) { }
                 catch (IOException) { }
@@ -578,6 +623,7 @@ namespace RouterWatch
                 if (d.Ip.Length == 0) d.Ip = r.Get("IpAddr");
                 if (d.Name.Length == 0) d.Name = CleanName(r.Get("UserDevAlias"));
                 if (d.Name.Length == 0) d.Name = CleanName(r.Get("HostName"));
+                if (d.System.Length == 0) d.System = r.Get("DevType");
                 if (d.Port.Length == 0) d.Port = PortLabel(r.Get("Port"), bands);
             }
             if (dhcp != null)

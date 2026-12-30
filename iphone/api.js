@@ -36,18 +36,23 @@ async function boot(user,pass,knownModel,saved){
     return{result:r,model}}
   catch(e){return{result:'unreachable'}}}
 async function token(){const t=await ask('page');if(!t.ok||!t.text||t.text.includes('<'))throw new Error('session');return t.text}
-async function read(key,method,withToken){const r=await ask(key,withToken?{'x.X_HW_Token':await token()}:null,method);return r.ok&&!isLogin(r.text)?r.text:null}
+// Some firmware refuses that code on a perfectly good session: then only the page that wanted it is skipped.
+async function read(key,method,withToken){let code=null;if(withToken)try{code=await token()}catch(e){const d=await ask('dev');if(!d.ok||isLogin(d.text))throw e;return null}
+  const r=await ask(key,withToken?{'x.X_HW_Token':code}:null,method);return r.ok&&!isLogin(r.text)?r.text:null}
 
 function parseWan(t){const ppp='domain,a,b,c,m,Status,e,f,Name,g,h,i,ConnectionStatus,Mode,IPAddress,Gateway,n1,n2,dnsstr,u,p,d1,d2,VlanId,v1,v2,l1,ServiceList,x1,x2,x3,x4,x5,x6,x7,x8,x9,y1,y2,y3,Uptime'.split(','),
   ip='domain,a,b,c,m,Status,e,f,Name,g,h,i,ConnectionStatus,Mode,IPMode,IPAddress,SubnetMask,Gateway,n1,n2,dnsstr,VlanId,v1,v2,v3,v4,ServiceList,x1,x2,x3,x4,x5,x6,x7,x8,x9,y1,y2,y3,y4,y5,y6,y7,Uptime'.split(',');
   const all=records('WanPPP',t,ppp).concat(records('WanIP',t,ip)),s=r=>(/INTERNET/i.test(r.ServiceList)?4:0)+((r.ConnectionStatus||r.Status)==='Connected'?2:0);
   return all.sort((a,b)=>s(b)-s(a))[0]||null}
+const MAKERS=[['Apple',/iphone|ipad|macbook|imac|apple|airpods|homepod/i],['Samsung',/samsung|galaxy|\bsm-[a-z]\d{3}/i],['Tecno',/tecno|\bcamon\b|\bspark[ -]?(go|\d)|\bpova\b/i],['Infinix',/infinix/i],['itel',/\bitel\b/i],['Xiaomi',/xiaomi|redmi|\bpoco\b|\bmi[ -]?(\d|note|max|mix|box|tv)/i],['Huawei',/huawei|\bmatepad|\bnova[ -]?\d/i],['Honor',/\bhonor\b/i],['Google',/\bpixel\b|chromecast|google/i],['OnePlus',/one ?plus/i],['Oppo',/\boppo\b|\bcph\d{4}/i],['Realme',/realme|\brmx\d{4}/i],['Vivo',/\bvivo\b/i],['Nokia',/nokia/i],['Motorola',/motorola|\bmoto\b/i],['Sony',/\bsony\b|xperia|bravia|playstation/i],['Amazon',/amazon|fire ?tv|\baft[a-z]{1,6}\d*\b|\bkindle\b|\becho\b/i],['LG',/\blg\b|webos/i],['Hisense',/hisense/i],['TCL',/\btcl\b/i]];
+const maker=n=>(MAKERS.find(m=>m[1].test(n.replace(/_/g,' '))||m[1].test(n.replace(/[-_]/g,' ')))||[''])[0],runs=t=>{const m=/android-dhcp-(\d+)/i.exec(t||'');return m?'Android '+m[1]:/android/i.test(t||'')?'Android':/^MSFT/i.test(t||'')?'Windows':''};
+const noName=n=>/^(localhost|unknown|null|android|host|--|\*)$|^(android|amazon|host|dhcp|ip)[-_][0-9a-f.-]{6,}$/i.test(n||''),pretty=n=>{n=n.includes(' ')?n:n.replace(/[-_]/g,' ').trim();return n===n.toLowerCase()?n.charAt(0).toUpperCase()+n.slice(1):n};
 function parseDevices(t,dh,bands){const ps='Domain,IpAddr,MacAddr,Port,IpType,DevType,DevStatus,PortType,Time,HostName,IPv4Enabled,IPv6Enabled,DeviceType,UserDevAlias'.split(','),by={};
-  for(const r of records('USERDevice',t,ps).concat(records('USERDeviceNew',t,ps))){const m=mac(r.MacAddr);if(!m)continue;const d=by[m]=by[m]||{mac:m,ip:'',router:'',port:'',online:false,time:''};
-    if(/^online$/i.test(r.DevStatus))d.online=true;d.ip=d.ip||r.IpAddr;d.router=d.router||clean(r.UserDevAlias)||clean(r.HostName);
+  for(const r of records('USERDevice',t,ps).concat(records('USERDeviceNew',t,ps))){const m=mac(r.MacAddr);if(!m)continue;const d=by[m]=by[m]||{mac:m,ip:'',router:'',port:'',online:false,time:'',brand:'',system:''};
+    if(/^online$/i.test(r.DevStatus))d.online=true;d.ip=d.ip||r.IpAddr;d.system=d.system||runs(r.DevType);if(!d.router)d.router=[clean(r.UserDevAlias),clean(r.HostName)].find(n=>n&&!noName(n))||'';d.brand=d.brand||maker([r.UserDevAlias,r.HostName].join(' '));
     if(!d.port){const p=/^(SSID|LAN|ETH)\s*(\d+)/i.exec(r.Port||'');d.port=!p?'':p[1].toUpperCase()==='SSID'?'Wi-Fi'+(bands[p[2]]?' '+bands[p[2]]:''):'Cable, port '+p[2]}}
-  if(dh)for(const r of records('DHCPInfo',dh,['domain','name','ip','mac'])){const d=by[mac(r.mac)];if(d&&!d.router)d.router=clean(r.name)}
-  return Object.values(by).map(d=>Object.assign(d,{hidden:'26AE'.includes(d.mac[1]),name:names[d.mac]||d.router||('26AE'.includes(d.mac[1])?'Phone or tablet':'Unnamed device'),brand:'',known:true,watch:false,seen:'Not connected'})).sort((a,b)=>b.online-a.online||a.name.localeCompare(b.name))}
+  if(dh)for(const r of records('DHCPInfo',dh,['domain','name','ip','mac'])){const d=by[mac(r.mac)];if(d&&!d.router&&!noName(clean(r.name))){d.router=clean(r.name);d.brand=d.brand||maker(d.router)}}
+  return Object.values(by).map(d=>Object.assign(d,{hidden:'26AE'.includes(d.mac[1]),name:names[d.mac]||(d.router?pretty(d.router):d.brand?d.brand+' device':d.system==='Windows'?'Windows PC':d.system&&'26AE'.includes(d.mac[1])?'Android phone':'26AE'.includes(d.mac[1])?'Phone or tablet':'Unnamed device'),brand:d.brand,known:true,watch:false,seen:'Not connected'})).sort((a,b)=>b.online-a.online||a.name.localeCompare(b.name))}
 async function full(){
   const wifi=await read('wifi','GET'),bands={},w={v:'Unknown',d:'Not reported by the router',t:''};
   if(wifi){const on=new Set(),ss=[];let seen=false;for(const r of records('stRadio',wifi,['domain','OperatingFrequencyBand','Enable'])){if(!/Radio\.\d/.test(r.domain))continue;seen=true;if(r.Enable==='1')on.add(r.OperatingFrequencyBand[0]==='5'?'5':'2.4')}

@@ -18,6 +18,7 @@ PCs look every 6 hours and swap the new version in while the app is out of sight
 | `src/HuaweiRouter.cs` | Reads the router. `Allowed` is the full list of addresses the app may use by itself |
 | `src/PhoneServer.cs` | Serves the page and passes the router's own site through. Tickets, PIN, who may do what |
 | `src/Updater.cs` | Finds, checks and installs updates |
+| `src/Names.cs` | Works out device names, brands and Android version from what devices announce |
 | `src/Core.cs` | Saved data, network scan, Telegram |
 | `iphone/app.js`, `iphone/api.js` | Scriptable shell, and the page's data source on iPhone |
 
