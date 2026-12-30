@@ -32,6 +32,8 @@ namespace RouterWatch
         }
         public void Fail(string title, string text) { started = true; head.Text = title; note.Text = text; go.Visible = false; if (view != null) view.Visible = false; }
 
+        public void Recover() { started = false; head.Text = note.Text = ""; go.Visible = false; }
+
         public async void Open()
         {
             if (started || Url == null) return;

@@ -73,7 +73,10 @@ namespace RouterWatch
                 return;
             }
 
-            if (!TakeMutex(args.Contains("--updated"))) return;
+            // Versions up to 3.1.1 start the new one in a way that hands it their open ports, which then stay taken.
+            // Starting once more through Windows' shell hands over nothing, and this copy lets go of them as it closes.
+            if (args.Contains("--updated") && Environment.OSVersion.Platform == PlatformID.Win32NT) { StartAgain("--replaced" + (args.Contains("--tray") ? " --tray" : "")); return; }
+            if (!TakeMutex(args.Contains("--updated") || args.Contains("--replaced"))) return;
             Updater.CleanUp();
             bool made;
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\RouterWatch_Show", out made))
@@ -104,7 +107,7 @@ namespace RouterWatch
         {
             string exe = Assembly.GetExecutingAssembly().Location, keep = string.Join(" ", Environment.GetCommandLineArgs().Skip(1).Where(a => a == "--portable" || a == "--light" || a == "--dark"));
             bool win = Environment.OSVersion.Platform == PlatformID.Win32NT;
-            Process.Start(new ProcessStartInfo(win ? exe : "mono", (win ? "" : "\"" + exe + "\" ") + keep + " " + args) { UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(win ? exe : "mono", (win ? "" : "\"" + exe + "\" ") + keep + " " + args) { UseShellExecute = win });      // never false on Windows: the new copy would inherit the open ports
         }
 
         static bool Signal(string name)
@@ -175,6 +178,7 @@ namespace RouterWatch
         readonly WebHost page = new WebHost();
         readonly NotifyIcon tray = new NotifyIcon();
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 3000 }, scanTimer = new System.Windows.Forms.Timer();
+        bool stuck;      // the page's ports are taken by something else
         readonly Updater updater = new Updater(); DateTime updateAt = DateTime.Now.AddSeconds(20); bool checking;
         HuaweiRouter router; RouterStatus status; RouterWindow siteWindow; PhoneServer server;
         bool polling, scanning, scanned, exiting, hinted, active;
@@ -204,12 +208,12 @@ namespace RouterWatch
                 if (pw.Length > 0 && HuaweiRouter.IsPrivateAddress(st.RouterHost)) router = new HuaweiRouter(st.RouterHost, st.RouterUser, pw);
             }
             server = new PhoneServer(this);
-            string trouble = server.Start() ? null : "Another program is using port 8765 or 8766. Restart the PC, then open Router Watch again.";
+            stuck = !server.Start();
             if (st.Phone) SetPhone(true, false);
             page.Url = () => "http://127.0.0.1:" + PhoneServer.PagePort + "/pc?t=" + server.NewTicket();
             page.PopUp = OpenRouterSite;
-            if (trouble != null) page.Fail("Router Watch can't start", trouble); else if (!startHidden) page.Open();
-            poll.Tick += delegate { Poll(); Updates(); }; poll.Start();
+            if (stuck) page.Fail("Getting ready", "Another program is using something Router Watch needs. It keeps trying and opens by itself. If this stays, right-click its icon near the clock, choose Exit, and open it again."); else if (!startHidden) page.Open();
+            poll.Tick += delegate { if (stuck && server.Start()) { stuck = false; page.Recover(); if (Visible) page.Open(); } Poll(); Updates(); }; poll.Start();
             scanTimer.Interval = st.IntervalSec * 1000; scanTimer.Tick += delegate { Scan(); server.CheckAddress(); }; scanTimer.Start();
             TrayText();
             var t = new System.Windows.Forms.Timer { Interval = 50 };

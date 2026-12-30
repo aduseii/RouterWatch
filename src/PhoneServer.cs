@@ -69,18 +69,23 @@ namespace RouterWatch
         }
         public void CheckAddress() { if (lanOn && LanAddress != Address() + ":" + PagePort) Lan(true); }
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr h, int mask, int flags);
+        /// Programs this app starts (the browser, an update) must not get hold of its ports.
+        static void Private(Socket s) { if (Environment.OSVersion.Platform == PlatformID.Win32NT) SetHandleInformation(s.Handle, 1, 0); }
+        string lastTrouble = "";
+
         bool Listen(List<TcpListener> list, IPAddress at)
         {
             try
             {
                 foreach (int port in new[] { PagePort, RouterPort })
                 {
-                    var l = new TcpListener(at, port); l.Start(); list.Add(l); int p = port;
+                    var l = new TcpListener(at, port); list.Add(l); l.Start(); Private(l.Server); int p = port;
                     new Thread(() => Accept(l, p)) { IsBackground = true }.Start();
                 }
                 return true;
             }
-            catch (SocketException ex) { Store.Log("Page: " + ex.Message); Close(list); return false; }
+            catch (SocketException ex) { if (ex.Message != lastTrouble) Store.Log("Page: " + (lastTrouble = ex.Message)); Close(list); return false; }
         }
 
         void Accept(TcpListener l, int port)

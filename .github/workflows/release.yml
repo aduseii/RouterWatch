@@ -26,6 +26,18 @@ jobs:
           "Page answers with $($r.StatusCode)"
           if ($r.StatusCode -ge 500) { throw "Its page doesn't answer" }
           Stop-Process $p
+      - uses: actions/checkout@v4
+        with: { path: repo }
+      - uses: actions/download-artifact@v4
+        with: { name: updates, path: updates }
+      - name: Updates itself from 3.1.1, the version with the port bug
+        shell: pwsh
+        run: repo/test/update.ps1 updates/old updates/new fixed
+      - name: Shows the old bug, to prove the test catches it
+        shell: pwsh
+        run: |
+          try { repo/test/update.ps1 updates/old updates/oldbug bug; $caught = $false } catch { $caught = $true }
+          if (-not $caught) { "::warning::3.1.1 updated cleanly here, so this test does not reproduce the port bug" } else { "The test catches the old bug" }
       - name: Signs in to a pretend router on real Windows
         shell: pwsh
         run: |
@@ -37,11 +49,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - name: Tools
         run: |
           sudo apt-get update -q && sudo apt-get install -yq mono-mcs mono-runtime libmono-system-windows-forms4.0-cil libmono-system-web-extensions4.0-cil libmono-system-security4.0-cil libmono-system-io-compression4.0-cil
       - name: Build
         run: sh build.sh
+      - name: Build copies for the update test
+        run: |
+          sh build.sh test; mkdir -p updates; cp -r dist/test updates/new
+          git worktree add -q /tmp/old v3.1.1; cp -r .ref /tmp/old/; (cd /tmp/old && sh build.sh test && cp -r dist/test $OLDPWD/updates/old && echo 3.1.9 > VERSION && sh build.sh test && cp -r dist/test $OLDPWD/updates/oldbug)
+      - uses: actions/upload-artifact@v4
+        with: { name: updates, path: updates }
       - name: Test the router code
         run: |
           mkdir -p tests; N=.ref/build/.NETFramework/v4.7.2
