@@ -10,16 +10,29 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: app, path: app }
+      - uses: actions/download-artifact@v4
+        with: { name: tests, path: tests }
       - name: Opens on real Windows
         shell: pwsh
         run: |
+          $log = "$env:APPDATA\RouterWatch\error.log"
           $p = Start-Process (Get-ChildItem app -Recurse -Filter RouterWatch.exe).FullName --portable -PassThru
-          Start-Sleep 15
-          Get-Content "$env:APPDATA\RouterWatch\error.log" -ErrorAction SilentlyContinue
+          Start-Sleep 25
+          $text = if (Test-Path $log) { Get-Content $log -Raw } else { "" }
+          "Log: $text"
           if ($p.HasExited) { throw "It closed by itself" }
-          if (Select-String "Start:|MissingMethod" "$env:APPDATA\RouterWatch\error.log" -Quiet -ErrorAction SilentlyContinue) { throw "It failed to start" }
-          if ((Invoke-WebRequest http://127.0.0.1:8765/ -SkipHttpErrorCheck).StatusCode -ge 500) { throw "Its page doesn't answer" }
+          if ($text -match "Start:|Error:|MissingMethod|TypeLoad") { throw "It hit an error" }
+          $r = Invoke-WebRequest http://127.0.0.1:8765/ -SkipHttpErrorCheck
+          "Page answers with $($r.StatusCode)"
+          if ($r.StatusCode -ge 500) { throw "Its page doesn't answer" }
           Stop-Process $p
+      - name: Signs in to a pretend router on real Windows
+        shell: pwsh
+        run: |
+          Start-Process python "tests/fake_router.py 8099 req.log"
+          Start-Sleep 3
+          & tests/ct.exe 127.0.0.1:8099
+          if ($LASTEXITCODE -ne 0) { throw "The router code failed" }
   build:
     runs-on: ubuntu-24.04
     steps:
@@ -31,11 +44,15 @@ jobs:
         run: sh build.sh
       - name: Test the router code
         run: |
-          mcs -sdk:4.5 -out:/tmp/ct.exe test/ClientTest.cs src/HuaweiRouter.cs
+          mkdir -p tests; N=.ref/build/.NETFramework/v4.7.2
+          mcs -noconfig -nostdlib -r:$N/mscorlib.dll -r:$N/System.dll -r:$N/System.Core.dll -out:tests/ct.exe test/ClientTest.cs src/HuaweiRouter.cs
+          cp test/fake_router.py tests/
           python3 test/fake_router.py 8099 /tmp/req.log & sleep 2
-          mono /tmp/ct.exe 127.0.0.1:8099
+          mono tests/ct.exe 127.0.0.1:8099
       - uses: actions/upload-artifact@v4
         with: { name: app, path: dist/RouterWatch }
+      - uses: actions/upload-artifact@v4
+        with: { name: tests, path: tests }
       - uses: actions/upload-artifact@v4
         with: { name: files, path: "dist/*.*" }
   publish:
