@@ -4,7 +4,23 @@ on: { push: { branches: [main] }, workflow_dispatch: {} }
 permissions: { contents: write }
 concurrency: release
 jobs:
-  release:
+  windows:            # the real thing: 3.0.0 passed every Linux test and still crashed on Windows
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: app }
+      - name: Opens on real Windows
+        shell: pwsh
+        run: |
+          $p = Start-Process (Get-ChildItem app -Recurse -Filter RouterWatch.exe).FullName --portable -PassThru
+          Start-Sleep 15
+          Get-Content "$env:APPDATA\RouterWatch\error.log" -ErrorAction SilentlyContinue
+          if ($p.HasExited) { throw "It closed by itself" }
+          if (Select-String "Start:|MissingMethod" "$env:APPDATA\RouterWatch\error.log" -Quiet -ErrorAction SilentlyContinue) { throw "It failed to start" }
+          if ((Invoke-WebRequest http://127.0.0.1:8765/ -SkipHttpErrorCheck).StatusCode -ge 500) { throw "Its page doesn't answer" }
+          Stop-Process $p
+  build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -18,6 +34,17 @@ jobs:
           mcs -sdk:4.5 -out:/tmp/ct.exe test/ClientTest.cs src/HuaweiRouter.cs
           python3 test/fake_router.py 8099 /tmp/req.log & sleep 2
           mono /tmp/ct.exe 127.0.0.1:8099
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: dist/RouterWatch }
+      - uses: actions/upload-artifact@v4
+        with: { name: files, path: "dist/*.*" }
+  publish:
+    needs: windows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: files, path: dist }
       - name: Publish if this version is new
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |

@@ -22,6 +22,7 @@ PCs look every 6 hours and swap the new version in while the app is out of sight
 | `iphone/app.js`, `iphone/api.js` | Scriptable shell, and the page's data source on iPhone |
 
 ## Rules that must hold
+- Compile only against Microsoft's reference files, as build.sh does. Mono's own have extra functions that make the app crash on Windows (3.0.0 did).
 - The app never changes a router setting. Nothing that can may be added to `Allowed` or to `P` in `iphone/api.js`. The only exception is Restart, after a confirmation.
 - A rejected password is never sent twice: the router locks itself.
 - Passwords go only to a home address, and on iPhone only to the router model they were saved for.

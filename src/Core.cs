@@ -165,7 +165,7 @@ namespace RouterWatch
 
         public static void Log(string msg)
         {
-            try { File.AppendAllText(Path.Combine(DataDir, "error.log"), "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + msg + Environment.NewLine); } catch { }
+            try { Directory.CreateDirectory(DataDir); File.AppendAllText(Path.Combine(DataDir, "error.log"), "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + msg + Environment.NewLine); } catch { }
         }
     }
 

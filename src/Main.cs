@@ -25,8 +25,19 @@ namespace RouterWatch
         static readonly string InstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RouterWatch");
         static Mutex mutex;
 
+        /// Kept tiny on purpose: whatever goes wrong while starting is written down and shown, never a silent exit.
         [STAThread]
         static void Main(string[] args)
+        {
+            try { Run(args); }
+            catch (Exception ex)
+            {
+                Store.Log("Start: " + ex);
+                MessageBox.Show("Router Watch couldn't start. Send Claude a picture of this message.\n\n" + ex.GetType().Name + ": " + ex.Message, "Router Watch", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        static void Run(string[] args)
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             Application.EnableVisualStyles();
